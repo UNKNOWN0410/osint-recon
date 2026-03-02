@@ -1,0 +1,41 @@
+# ============================================
+# OSINT Reconnaissance Tool - Configuration
+# ============================================
+# INSTRUCTIONS:
+# 1. Copy this file to 'config.yaml'
+# 2. Add your Serper.dev API key (get free key at https://serper.dev)
+# 3. Customize settings as needed
+
+# Serper.dev Search API Configuration
+search_api:
+  provider: "serper"
+  api_key: "YOUR_SERPER_API_KEY_HERE"  # Get from https://serper.dev
+  rate_limit_delay: 1.0  # Seconds between requests (1-2 recommended)
+  max_results_per_query: 10  # Maximum results per search (1-10)
+
+# Database Configuration
+database:
+  path: "osint_recon.db"
+
+# Logging Configuration
+logging:
+  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  log_to_file: true
+  log_file: "osint_recon.log"
+
+# Target Configuration
+targets:
+  default_domain: ""  # Optional: set a default target
+
+# Risk Scoring (Phase 2 - Coming Soon)
+risk_scoring:
+  enabled: false
+  
+# Module Configuration
+modules:
+  google_dorks:
+    enabled: true
+    file_types: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]
+    search_configs: true
+    search_backups: true
+    search_admin_panels: true
