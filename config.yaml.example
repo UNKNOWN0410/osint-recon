@@ -1,37 +1,25 @@
 # ============================================
 # OSINT Reconnaissance Tool - Configuration
 # ============================================
-# INSTRUCTIONS:
-# 1. Copy this file to 'config.yaml'
-# 2. Add your Serper.dev API key (get free key at https://serper.dev)
-# 3. Customize settings as needed
 
-# Serper.dev Search API Configuration
+# Serper.dev Search API (Google dorking)
 search_api:
   provider: "serper"
-  api_key: "YOUR_SERPER_API_KEY_HERE"  # Get from https://serper.dev
-  rate_limit_delay: 1.0  # Seconds between requests (1-2 recommended)
-  max_results_per_query: 10  # Maximum results per search (1-10)
+  api_key: "YOUR_SERPER_API_KEY_HERE"  # https://serper.dev
+  rate_limit_delay: 1.0   # seconds between requests
+  max_results_per_query: 10
 
-# Database Configuration
+# Database
 database:
   path: "osint_recon.db"
 
-# Logging Configuration
+# Logging
 logging:
-  level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  level: "INFO"        # DEBUG, INFO, WARNING, ERROR
   log_to_file: true
   log_file: "osint_recon.log"
 
-# Target Configuration
-targets:
-  default_domain: ""  # Optional: set a default target
-
-# Risk Scoring (Phase 2 - Coming Soon)
-risk_scoring:
-  enabled: false
-  
-# Module Configuration
+# Modules
 modules:
   google_dorks:
     enabled: true
@@ -39,3 +27,20 @@ modules:
     search_configs: true
     search_backups: true
     search_admin_panels: true
+  subdomain_enum:
+    enabled: true
+    crt_sh_timeout: 40      # crt.sh can be slow — hard timeout in seconds
+    resolve_dns: true       # resolve found subdomains to IPs
+    wordlist: ""            # optional brute-force wordlist path ("" = disabled)
+  wayback:
+    enabled: true
+    max_urls: 5000          # cap archived URLs harvested per domain
+    collapse: true          # deduplicate URLs
+
+# Risk scoring
+risk_scoring:
+  enabled: true
+
+# Reporting
+reporting:
+  output_dir: "reports"

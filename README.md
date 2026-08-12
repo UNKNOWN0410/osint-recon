@@ -2,253 +2,102 @@
 
 A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnaissance and attack surface discovery.
 
-![Python](https://img.shields.io/badge/Python-3.8%2B-blue)
+![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
 
 ## 🎯 Features
 
-- **Passive Reconnaissance**: No direct target interaction (ghost mode)
-- **Google Dorking**: Advanced search operators for exposed assets
-- **Multiple Search Types**:
-  - 📄 Document discovery (PDFs, Office files, spreadsheets)
-  - ⚙️ Configuration file exposure (.env, config files)
-  - 💾 Backup file detection (SQL dumps, .bak files)
-  - 🔐 Admin panel enumeration
-- **SQLite Database**: Persistent storage with ACID transactions
-- **Risk Classification**: Automatic severity scoring (Low/Medium/High/Critical)
-- **Rich CLI**: Beautiful terminal interface with colored output
-- **Modular Architecture**: Easy to extend with new modules
-
----
-
-## 📋 Prerequisites
-
-- **Python 3.8+**
-- **Serper.dev API Key** (free tier: 2,500 searches/month)
-- Linux/macOS/Windows with WSL
+- **Passive Reconnaissance**: no direct target interaction (ghost mode)
+- **Google Dorking** (Serper.dev): exposed documents, configs, backups, admin panels
+- **Subdomain Enumeration**: certificate transparency logs (crt.sh) + optional DNS brute-force
+- **Wayback Machine harvesting**: archived URLs with attack-surface filtering
+- **Risk Scoring Engine**: keyword/pattern-based severity (low → critical) with explanations
+- **SQLite storage**: ACID transactions, built-in deduplication
+- **Markdown reports**: per-domain intelligence reports with correlation
+- **Rich CLI**: colored tables, panels, and clean logging
+- **Packaged & tested**: `pip install`, pytest suite
 
 ---
 
 ## 🚀 Quick Start
 
-### 1. Clone Repository
 ```bash
-git clone https://github.com/YOUR_USERNAME/osint-recon.git
+git clone https://github.com/UNKNOWN0410/osint-recon.git
 cd osint-recon
+python3 -m venv venv && source venv/bin/activate
+pip install -e .
+cp config.yaml.example config.yaml   # add your Serper.dev API key (https://serper.dev)
 ```
-
-### 2. Set Up Virtual Environment
-```bash
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
-
-### 3. Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Configure API Key
-```bash
-cp config.yaml.example config.yaml
-nano config.yaml  # Add your Serper.dev API key
-```
-
-Get your free API key: [https://serper.dev](https://serper.dev)
-
-### 5. Initialize Database
-
-The database is created automatically on first run.
-
----
 
 ## 💻 Usage
 
-### Scan a Domain
 ```bash
-# Full scan (all modules)
-python3 cli.py scan example.com
+# Scan a domain (subdomains + wayback + dorks)
+osint-recon scan example.com
 
-# Specific scan types
-python3 cli.py scan example.com --type files      # Just documents
-python3 cli.py scan example.com --type configs    # Just config files
-python3 cli.py scan example.com --type backups    # Just backups
-python3 cli.py scan example.com --type admin      # Just admin panels
+# Targeted scans
+osint-recon scan example.com --type subdomains
+osint-recon scan example.com --type wayback
+osint-recon scan example.com --type files       # docs (pdf, docx, xls…)
+osint-recon scan example.com --type configs     # .env, config files
+osint-recon scan example.com --type backups     # SQL dumps, .bak, archives
+osint-recon scan example.com --type admin       # admin/login panels
+
+# Intelligence
+osint-recon list                      # findings (add --domain, --risk, --limit)
+osint-recon show 12                   # full details of finding #12
+osint-recon stats --domain example.com
+osint-recon subdomains example.com
+osint-recon urls example.com --interesting
+osint-recon report example.com        # markdown report → reports/
 ```
 
-### View Findings
-```bash
-# List all findings
-python3 cli.py list
-
-# Filter by domain
-python3 cli.py list --domain example.com
-
-# Limit results
-python3 cli.py list --limit 20
-```
-
-### View Detailed Information
-```bash
-# Show specific finding details
-python3 cli.py show 1
-
-# View statistics
-python3 cli.py stats
-python3 cli.py stats --domain example.com
-```
-
----
+Also works directly: `python3 cli.py scan example.com`
 
 ## 📁 Project Structure
+
 ```
 osint-recon/
-├── core/                    # Reconnaissance modules
-│   ├── __init__.py
-│   └── google_dorks.py      # Main OSINT engine
-│
-├── database/                # Data persistence layer
-│   ├── __init__.py
-│   ├── schema.sql           # Database schema
-│   ├── handler.py           # Data access layer
-│   └── models.py            # Data models
-│
-├── intelligence/            # Analysis layer (Phase 2)
-│   └── __init__.py
-│
-├── utils/                   # Utility functions
-│   └── __init__.py
-│
-├── cli.py                   # Main CLI interface
-├── config.yaml.example      # Configuration template
-├── requirements.txt         # Python dependencies
-└── README.md               # This file
+├── core/
+│   ├── google_dorks.py      # Serper.dev dork engine
+│   ├── subdomain_enum.py    # crt.sh + DNS resolution
+│   ├── wayback.py           # Wayback CDX harvester
+│   └── risk.py              # risk scoring engine
+├── database/
+│   ├── schema.sql           # findings / subdomains / archived_urls
+│   ├── handler.py           # data access layer (dedupe, transactions)
+│   └── models.py            # typed data models
+├── intelligence/
+│   └── report.py            # correlation + markdown reports
+├── utils/
+│   ├── config.py            # config loading with defaults
+│   └── logging_setup.py     # console + file logging
+├── tests/                   # pytest suite (15 tests)
+├── cli.py                   # CLI entry point
+├── config.yaml.example
+└── pyproject.toml           # packaging
 ```
 
----
+## ⚙️ Configuration
+
+```yaml
+modules:
+  subdomain_enum:
+    crt_sh_timeout: 40     # crt.sh can be slow — hard timeout
+    wordlist: ""           # optional brute-force wordlist path
+  wayback:
+    max_urls: 5000
+```
 
 ## 🔒 Legal & Ethical Use
 
-### ✅ Permitted Use Cases
+- **Permitted**: bug bounty programs (in scope), authorized pentests, audits of owned assets, education, red-team with permission
+- **Discovery ≠ Access**: finding an exposed file does not authorize accessing it
+- **Respect scope & rate limits**: only scan what you own or are authorized to test
 
-- Bug bounty programs (within scope)
-- Authorized penetration testing
-- Security audits on owned/authorized assets
-- Educational purposes
-- Red team exercises (with permission)
-
-### ⚠️ Important Warnings
-
-- **Discovery ≠ Access**: Finding exposed files doesn't authorize accessing them
-- **Respect scope**: Only scan domains you own or have explicit permission to test
-- **Rate limiting**: Be respectful to APIs and target infrastructure
-- **Legal compliance**: Follow all applicable laws in your jurisdiction
-
-**This tool is for legal security research only. Misuse may violate laws including CFAA (US), Computer Misuse Act (UK), and similar legislation worldwide.**
-
----
-
-## 🛠️ Configuration
-
-### API Rate Limiting
-```yaml
-search_api:
-  rate_limit_delay: 1.5  # Increase for slower, more polite scanning
-  max_results_per_query: 5  # Reduce to conserve API quota
-```
-
-### Module Configuration
-```yaml
-modules:
-  google_dorks:
-    enabled: true
-    file_types: ["pdf", "doc", "xls"]  # Customize file types
-    search_configs: false  # Disable config search
-```
-
----
-
-## 📊 Example Output
-```
-╔═══════════════════════════════════════════════════════╗
-║                                                       ║
-║         OSINT Reconnaissance Framework v1.0          ║
-║              Passive Intelligence Gathering          ║
-║                                                       ║
-╚═══════════════════════════════════════════════════════╝
-
-[*] Searching for PDF files on example.com...
-  [+] Found: Financial Report 2024...
-  [+] Found: User Manual v3.2...
-[✓] Found 10 PDF file(s)
-
-[*] Searching for exposed config files on example.com...
-  [!] HIGH RISK: .env file detected...
-[✓] Found 2 exposed config(s)
-```
-
----
-
-## 🚧 Roadmap
-
-### Phase 2: Intelligence Layer
-- [ ] Advanced risk scoring engine
-- [ ] Finding correlation analysis
-- [ ] Automated deduplication
-- [ ] PDF report generation
-
-### Phase 3: Additional Modules
-- [ ] Subdomain enumeration
-- [ ] WHOIS intelligence
-- [ ] GitHub credential search
-- [ ] Certificate transparency logs
-- [ ] Wayback Machine integration
-
-### Phase 4: Automation
-- [ ] Scheduled scanning (cron)
-- [ ] Email/Slack alerting
-- [ ] RESTful API
-- [ ] Web dashboard
-
----
-
-## 🤝 Contributing
-
-Contributions welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit changes (`git commit -m 'Add amazing feature'`)
-4. Push to branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
+**For authorized security research only. Misuse may violate laws including CFAA (US), Computer Misuse Act (UK), and similar legislation worldwide.**
 
 ## 📝 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- **Serper.dev**: Search API provider
-- **Rich**: Terminal formatting library
-- Built as a learning project for ethical hacking and OSINT techniques
-
----
-
-## 📧 Contact
-
-Project Maintainer: [Your Name]
-- GitHub: [@yourusername](https://github.com/yourusername)
-- Email: your.email@example.com
-
----
-
-## ⚠️ Disclaimer
-
-This tool is provided for educational and authorized security testing purposes only. Users are responsible for ensuring their use complies with all applicable laws and regulations. The authors assume no liability for misuse or damage caused by this software.
-
-**USE AT YOUR OWN RISK**
+MIT — see [LICENSE](LICENSE).
