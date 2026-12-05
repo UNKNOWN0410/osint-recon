@@ -174,6 +174,9 @@ def cmd_report(db, cfg, domain, output_dir) -> None:
 
 
 def main() -> None:
+    # Windows pipes default to cp1252, which cannot encode the banner box characters
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="OSINT Reconnaissance Tool - Passive intelligence gathering",
         formatter_class=argparse.RawDescriptionHelpFormatter,
