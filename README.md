@@ -73,7 +73,7 @@ osint-recon/
 ├── utils/
 │   ├── config.py            # config loading with defaults
 │   └── logging_setup.py     # console + file logging
-├── tests/                   # pytest suite (15 tests)
+├── tests/                   # pytest suite (21 tests)
 ├── cli.py                   # CLI entry point
 ├── config.yaml.example
 └── pyproject.toml           # packaging

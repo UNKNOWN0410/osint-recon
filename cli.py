@@ -31,7 +31,7 @@ def display_banner() -> None:
     banner = """
     ╔═══════════════════════════════════════════════════════╗
     ║                                                       ║
-    ║         OSINT Reconnaissance Framework v2.0          ║
+    ║         OSINT Reconnaissance Framework v2.1          ║
     ║              Passive Intelligence Gathering          ║
     ║                                                       ║
     ╚═══════════════════════════════════════════════════════╝

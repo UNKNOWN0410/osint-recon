@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -31,6 +32,7 @@ class SubdomainEnumerator:
         self.timeout = int(cfg.get("crt_sh_timeout", 40))
         self.resolve_dns = bool(cfg.get("resolve_dns", True))
         self.wordlist = cfg.get("wordlist", "")
+        self.workers = int(cfg.get("dns_workers", 20))
 
     def _query_crtsh(self, domain: str) -> List[str]:
         """Fetch subdomains from certificate transparency logs."""
@@ -48,33 +50,26 @@ class SubdomainEnumerator:
             for entry in data:
                 names = entry.get("name_value", "").split("\n")
                 for name in names:
-                    name = name.strip().lstrip("*.")
-                    if name and name.endswith(domain) and name != domain:
-                        subs.add(name.lower())
+                    name = name.strip().lstrip("*.").lower()
+                    # endswith("." + domain) so evilexample.com is not taken for example.com
+                    if name.endswith("." + domain.lower()):
+                        subs.add(name)
         except (requests.RequestException, ValueError) as e:
             log.warning("crt.sh query failed: %s", e)
         return sorted(subs)
 
     def _bruteforce(self, domain: str) -> List[str]:
-        """Optional wordlist brute-force via DNS lookups."""
-        found: set[str] = set()
-        wordlist = self.wordlist or COMMON_SUBS
+        """Wordlist brute-force via DNS lookups (active: queries the target's DNS)."""
         try:
-            with open(wordlist) as f:
+            with open(self.wordlist, encoding="utf-8") as f:
                 words = [w.strip().lower() for w in f if w.strip()]
-        except OSError:
+        except OSError as e:
+            log.warning("wordlist unreadable (%s), using built-in list", e)
             words = COMMON_SUBS
-
-        log.info("Brute-forcing %d candidate subdomains", len(words))
-        for word in words:
-            candidate = f"{word}.{domain}"
-            try:
-                socket.gethostbyname(candidate)
-                found.add(candidate)
-                log.debug("resolved: %s", candidate)
-            except OSError:
-                pass
-        return sorted(found)
+        candidates = [f"{w}.{domain}" for w in dict.fromkeys(words)]
+        log.info("Brute-forcing %d candidate subdomains", len(candidates))
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            return sorted(c for c, ips in zip(candidates, pool.map(self._resolve, candidates)) if ips)
 
     def _resolve(self, subdomain: str) -> List[str]:
         try:
@@ -90,8 +85,12 @@ class SubdomainEnumerator:
         subs = sorted(set(subs))
 
         resolved = 0
-        for sub in subs:
-            ips = self._resolve(sub) if self.resolve_dns else []
+        if self.resolve_dns:
+            with ThreadPoolExecutor(max_workers=self.workers) as pool:
+                all_ips = list(pool.map(self._resolve, subs))
+        else:
+            all_ips = [[] for _ in subs]
+        for sub, ips in zip(subs, all_ips):
             if ips:
                 resolved += 1
             self.db.save_subdomain(

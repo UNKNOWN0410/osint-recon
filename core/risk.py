@@ -28,7 +28,8 @@ PATTERNS: List[Tuple[re.Pattern, str, int]] = [
     (re.compile(r"\.git([\?/]|$)", re.I), "git metadata", 40),
     (re.compile(r"\.aws|s3\.amazonaws|\.pem|id_rsa|\.key([\?/]|$)", re.I), "private key/cloud", 45),
     (re.compile(r"admin|login|dashboard|control", re.I), "admin surface", 15),
-    (re.compile(r"backup|old|temp|test|dev|staging", re.I), "stale/dev asset", 10),
+    # letter/digit lookarounds, not \b: "db_backup" must match, "device"/"golden" must not
+    (re.compile(r"(?<![a-z0-9])(backup|old|temp|test|dev|staging)(?![a-z0-9])", re.I), "stale/dev asset", 10),
     (re.compile(r"\.(php|asp|aspx|jsp)([\?/]|$)", re.I), "server-side script", 5),
 ]
 
