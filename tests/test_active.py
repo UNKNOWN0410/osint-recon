@@ -132,3 +132,10 @@ def test_active_commands_refuse_without_flag(tmp_path):
         r = subprocess.run([sys.executable, str(ROOT / "cli.py"), "--config", str(cfg), cmd, "x.com"],
                            capture_output=True, text=True, encoding="utf-8")
         assert r.returncode == 2, cmd
+
+
+def test_real_projectdiscovery_version_strings_accepted():
+    for text in ("[INF] Current Version: v1.9.0", "[INF] Nuclei Engine Version: v3.11.1"):
+        with patch("core.active.shutil.which", return_value="/usr/bin/x"), \
+                patch("core.active.subprocess.run", return_value=MagicMock(stdout="", stderr=text)):
+            assert active.find_tool("x") == "/usr/bin/x"
