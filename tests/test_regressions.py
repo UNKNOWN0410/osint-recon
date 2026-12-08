@@ -49,3 +49,11 @@ def test_stale_keyword_needs_word_edges():
 def test_report_writes_utf8(tmp_path):
     path = generate_markdown_report("x.com", [], [{"subdomain": "a.x.com"}], [], str(tmp_path))
     assert "—" in Path(path).read_text(encoding="utf-8")
+
+
+def test_dork_full_scan_does_not_shadow_methods():
+    # config flags used to overwrite search_backups()/search_admin_panels() with bools
+    from core.google_dorks import GoogleDorks
+    dorks = GoogleDorks({}, db=None)
+    with patch.object(dorks, "_execute_search", return_value=[]):
+        assert set(dorks.full_scan("x.com")) == {"files", "configs", "backups", "admin_panels"}

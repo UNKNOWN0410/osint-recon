@@ -28,9 +28,9 @@ class GoogleDorks:
         self.api_url = "https://google.serper.dev/search"
         md = cfg.get("modules", {}).get("google_dorks", {})
         self.file_types = md.get("file_types", ["pdf", "doc", "docx", "xls", "xlsx"])
-        self.search_configs = md.get("search_configs", True)
-        self.search_backups = md.get("search_backups", True)
-        self.search_admin_panels = md.get("search_admin_panels", True)
+        self.do_configs = md.get("search_configs", True)
+        self.do_backups = md.get("search_backups", True)
+        self.do_admin_panels = md.get("search_admin_panels", True)
 
     # ------------------------------------------------------------------ #
     def _execute_search(self, query: str) -> List[Dict]:
@@ -155,10 +155,10 @@ class GoogleDorks:
         results["files"] = {}
         for file_type in self.file_types:
             results["files"][file_type] = self.search_files(domain, file_type)
-        if self.search_configs:
+        if self.do_configs:
             results["configs"] = self.search_exposed_configs(domain)
-        if self.search_backups:
+        if self.do_backups:
             results["backups"] = self.search_backups(domain)
-        if self.search_admin_panels:
+        if self.do_admin_panels:
             results["admin_panels"] = self.search_admin_panels(domain)
         return results

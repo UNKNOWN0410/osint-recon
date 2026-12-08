@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 log = logging.getLogger("osint_recon.database")
 
@@ -29,6 +29,14 @@ class DatabaseHandler:
             # CREATE TABLE IF NOT EXISTS — idempotent, safe on existing DBs
             with open(schema_path) as f:
                 conn.executescript(f.read())
+            # v2.1 databases predate these columns; add them in place, never recreate tables
+            for table, col in (("subdomains", "sources TEXT DEFAULT ''"),
+                               ("subdomains", "first_scan_id INTEGER"),
+                               ("archived_urls", "first_scan_id INTEGER")):
+                have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if col.split()[0] not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+            conn.commit()
         except sqlite3.Error as e:
             log.error("Failed to initialize schema: %s", e)
         finally:
@@ -148,15 +156,27 @@ class DatabaseHandler:
     # ------------------------------------------------------------------ #
     # Subdomains
     # ------------------------------------------------------------------ #
-    def save_subdomain(self, target_domain: str, subdomain: str, resolved_ips: str = "") -> None:
+    def save_subdomain(self, target_domain: str, subdomain: str, resolved_ips: str = "",
+                       sources: str = "", scan_id: Optional[int] = None) -> None:
+        """Insert a subdomain, or merge new sources into an existing row.
+        first_seen / first_scan_id are never overwritten."""
         conn = self._get_connection()
         try:
             with conn:
-                conn.execute(
-                    """INSERT OR IGNORE INTO subdomains (target_domain, subdomain, resolved_ips)
-                       VALUES (?, ?, ?)""",
-                    (target_domain, subdomain, resolved_ips),
-                )
+                row = conn.execute(
+                    "SELECT id, sources, resolved_ips FROM subdomains WHERE target_domain = ? AND subdomain = ?",
+                    (target_domain, subdomain),
+                ).fetchone()
+                if row is None:
+                    conn.execute(
+                        """INSERT INTO subdomains (target_domain, subdomain, resolved_ips, sources, first_scan_id)
+                           VALUES (?, ?, ?, ?, ?)""",
+                        (target_domain, subdomain, resolved_ips, sources, scan_id),
+                    )
+                else:
+                    merged = ",".join(sorted({s for s in f"{row['sources'] or ''},{sources}".split(",") if s}))
+                    conn.execute("UPDATE subdomains SET sources = ?, resolved_ips = ? WHERE id = ?",
+                                 (merged, resolved_ips or row["resolved_ips"], row["id"]))
         except sqlite3.Error as e:
             log.error("Failed to save subdomain: %s", e)
         finally:
@@ -179,14 +199,15 @@ class DatabaseHandler:
     # ------------------------------------------------------------------ #
     # Archived URLs
     # ------------------------------------------------------------------ #
-    def save_archived_url(self, target_domain: str, url: str, interesting: bool = False) -> None:
+    def save_archived_url(self, target_domain: str, url: str, interesting: bool = False,
+                          scan_id: Optional[int] = None) -> None:
         conn = self._get_connection()
         try:
             with conn:
                 conn.execute(
-                    """INSERT OR IGNORE INTO archived_urls (target_domain, url, interesting)
-                       VALUES (?, ?, ?)""",
-                    (target_domain, url, int(interesting)),
+                    """INSERT OR IGNORE INTO archived_urls (target_domain, url, interesting, first_scan_id)
+                       VALUES (?, ?, ?, ?)""",
+                    (target_domain, url, int(interesting), scan_id),
                 )
         except sqlite3.Error as e:
             log.error("Failed to save archived URL: %s", e)
@@ -208,6 +229,39 @@ class DatabaseHandler:
         except sqlite3.Error as e:
             log.error("Failed to retrieve archived URLs: %s", e)
             return []
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------ #
+    # Scan history (for --diff)
+    # ------------------------------------------------------------------ #
+    def start_scan(self, target_domain: str, scan_type: str = "full") -> Tuple[int, bool]:
+        """Record a scan run. Returns (scan_id, had_previous_scan)."""
+        conn = self._get_connection()
+        try:
+            with conn:
+                prev = conn.execute("SELECT COUNT(*) c FROM scans WHERE target_domain = ?",
+                                    (target_domain,)).fetchone()["c"]
+                # rows stored before scan history existed also count as a baseline
+                prev = prev or conn.execute(
+                    "SELECT (SELECT COUNT(*) FROM subdomains WHERE target_domain = ?)"
+                    " + (SELECT COUNT(*) FROM archived_urls WHERE target_domain = ?) c",
+                    (target_domain, target_domain)).fetchone()["c"]
+                cur = conn.execute("INSERT INTO scans (target_domain, scan_type) VALUES (?, ?)",
+                                   (target_domain, scan_type))
+                return cur.lastrowid, bool(prev)
+        finally:
+            conn.close()
+
+    def get_new_items(self, target_domain: str, scan_id: int) -> Dict[str, List[Dict[str, Any]]]:
+        """Subdomains and archived URLs first seen in the given scan."""
+        conn = self._get_connection()
+        try:
+            subs = conn.execute("SELECT * FROM subdomains WHERE target_domain = ? AND first_scan_id = ?"
+                                " ORDER BY subdomain", (target_domain, scan_id)).fetchall()
+            urls = conn.execute("SELECT * FROM archived_urls WHERE target_domain = ? AND first_scan_id = ?"
+                                " ORDER BY url", (target_domain, scan_id)).fetchall()
+            return {"subdomains": [dict(r) for r in subs], "urls": [dict(r) for r in urls]}
         finally:
             conn.close()
 

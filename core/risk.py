@@ -36,6 +36,10 @@ PATTERNS: List[Tuple[re.Pattern, str, int]] = [
 LEVELS = [("critical", 85), ("high", 65), ("medium", 40), ("low", 0)]
 
 
+def level_for(score: int) -> str:
+    return next(name for name, threshold in LEVELS if score >= threshold)
+
+
 def score_finding(finding_type: str, details: Dict[str, Any]) -> Dict[str, Any]:
     """Score a finding and return {'score': int, 'risk_level': str, 'reasons': [str]}."""
     score = TYPE_BASE.get(finding_type, 30)
@@ -48,12 +52,7 @@ def score_finding(finding_type: str, details: Dict[str, Any]) -> Dict[str, Any]:
             reasons.append(label)
 
     score = max(0, min(100, score))
-
-    level = "low"
-    for name, threshold in LEVELS:
-        if score >= threshold:
-            level = name
-            break
+    level = level_for(score)
 
     if not reasons:
         reasons.append("no specific risk indicators (base type score)")

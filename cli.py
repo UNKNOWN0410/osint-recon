@@ -7,6 +7,7 @@ Main entry point for the tool
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 
@@ -15,6 +16,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from core import evidence
 from core.google_dorks import GoogleDorks
 from core.subdomain_enum import SubdomainEnumerator
 from core.wayback import WaybackHarvester
@@ -31,7 +33,7 @@ def display_banner() -> None:
     banner = """
     ╔═══════════════════════════════════════════════════════╗
     ║                                                       ║
-    ║         OSINT Reconnaissance Framework v2.1          ║
+    ║         OSINT Reconnaissance Framework v2.2          ║
     ║              Passive Intelligence Gathering          ║
     ║                                                       ║
     ╚═══════════════════════════════════════════════════════╝
@@ -39,17 +41,25 @@ def display_banner() -> None:
     console.print(banner, style="bold cyan")
 
 
-def scan_domain(cfg, db, domain: str, scan_type: str = "full") -> None:
+def scan_domain(cfg, db, domain: str, scan_type: str = "full", diff: bool = False,
+                as_json: bool = False) -> None:
     """Run one or all scan modules against a domain."""
     modules = cfg.get("modules", {})
+    scan_id, had_previous = db.start_scan(domain, scan_type)
 
     if scan_type in ("full", "subdomains") and modules.get("subdomain_enum", {}).get("enabled", True):
         log.info("Phase: subdomain enumeration")
-        SubdomainEnumerator(modules.get("subdomain_enum", {}), db).enumerate(domain)
+        sub_cfg = {**modules.get("subdomain_enum", {}), "api_keys": cfg.get("api_keys", {})}
+        res = SubdomainEnumerator(sub_cfg, db).enumerate(domain, scan_id=scan_id)
+        # unresolved hosts are where dangling CNAMEs show up; without DNS resolution check them all
+        takeover = (res["unresolved"] if sub_cfg.get("resolve_dns", True) else res["subdomains"]) \
+            if sub_cfg.get("takeover_check", True) else []
+        evidence.analyze_hosts(db, domain, res["subdomains"], takeover, int(sub_cfg.get("dns_workers", 20)))
 
     if scan_type in ("full", "wayback") and modules.get("wayback", {}).get("enabled", True):
         log.info("Phase: wayback harvesting")
-        WaybackHarvester(modules.get("wayback", {}), db).harvest(domain)
+        res = WaybackHarvester(modules.get("wayback", {}), db).harvest(domain, scan_id=scan_id)
+        evidence.analyze_urls(db, domain, res["urls"])
 
     if scan_type in ("full", "files", "configs", "backups", "admin") \
             and modules.get("google_dorks", {}).get("enabled", True):
@@ -67,11 +77,49 @@ def scan_domain(cfg, db, domain: str, scan_type: str = "full") -> None:
         elif scan_type == "full":
             dorks.full_scan(domain)
 
-    console.print(f"\n[green]✓ Scan completed for {domain}[/green]")
+    if diff:
+        show_diff(db, domain, scan_id, had_previous, as_json)
+    if not as_json:
+        console.print(f"\n[green]✓ Scan completed for {domain}[/green]")
 
 
-def cmd_list(db, domain, limit, risk) -> None:
+def show_diff(db, domain: str, scan_id: int, had_previous: bool, as_json: bool) -> None:
+    new = db.get_new_items(domain, scan_id)
+    if as_json:
+        print(json.dumps({"domain": domain, "scan_id": scan_id, "baseline": not had_previous,
+                          "new_subdomains": [r["subdomain"] for r in new["subdomains"]],
+                          "new_urls": [r["url"] for r in new["urls"]]}, indent=2))
+        return
+    if not had_previous:
+        console.print(f"\n[cyan]First scan of {domain}: baseline recorded "
+                      f"({len(new['subdomains'])} subdomains, {len(new['urls'])} URLs). "
+                      f"Run again with --diff to see what changed.[/cyan]")
+        return
+    console.print(f"\n[bold cyan]Changes since last scan of {domain}[/bold cyan]")
+    console.print(f"New subdomains: [green]{len(new['subdomains'])}[/green]")
+    for r in new["subdomains"]:
+        console.print(f"  [green]+[/green] {r['subdomain']}  [dim]{r.get('sources', '')}[/dim]")
+    console.print(f"New archived URLs: [green]{len(new['urls'])}[/green]")
+    for r in new["urls"][:100]:
+        console.print(f"  [green]+[/green] {r['url']}")
+    if len(new["urls"]) > 100:
+        console.print(f"  ... and {len(new['urls']) - 100} more (use --json for all)")
+
+
+def emit(rows, fmt: str, field: str) -> None:
+    """Machine output: --txt is one value per line (for httpx/nuclei), --json the full rows."""
+    if fmt == "txt":
+        for r in rows:
+            print(r[field])
+    else:
+        print(json.dumps(rows, indent=2, default=str))
+
+
+def cmd_list(db, domain, limit, risk, fmt=None) -> None:
     findings = db.get_findings(target_domain=domain, risk_level=risk, limit=limit)
+    if fmt:
+        emit([{**f, "details": db.get_finding_details(f["id"])} for f in findings], fmt, "summary")
+        return
     if not findings:
         console.print("[yellow]No findings in database yet.[/yellow]")
         return
@@ -134,21 +182,28 @@ def cmd_stats(db, domain) -> None:
             console.print(f"  [{risk_style.get(risk, 'white')}]{risk}[/]: {count}")
 
 
-def cmd_subdomains(db, domain, limit) -> None:
+def cmd_subdomains(db, domain, limit, fmt=None) -> None:
     subs = db.get_subdomains(domain, limit=limit)
+    if fmt:
+        emit(subs, fmt, "subdomain")
+        return
     if not subs:
         console.print(f"[yellow]No subdomains stored for {domain}. Run: osint-recon scan {domain} --type subdomains[/yellow]")
         return
     table = Table(title=f"Subdomains for {domain}", box=box.ROUNDED)
     table.add_column("Subdomain", style="cyan")
     table.add_column("Resolved IPs", style="green")
+    table.add_column("Sources", style="dim")
     for s in subs:
-        table.add_row(s["subdomain"], s.get("resolved_ips", ""))
+        table.add_row(s["subdomain"], s.get("resolved_ips") or "", s.get("sources") or "")
     console.print(table)
 
 
-def cmd_urls(db, domain, interesting_only, limit) -> None:
+def cmd_urls(db, domain, interesting_only, limit, fmt=None) -> None:
     urls = db.get_archived_urls(domain, interesting_only=interesting_only, limit=limit)
+    if fmt:
+        emit(urls, fmt, "url")
+        return
     if not urls:
         console.print(f"[yellow]No archived URLs stored for {domain}.[/yellow]")
         return
@@ -162,7 +217,8 @@ def cmd_urls(db, domain, interesting_only, limit) -> None:
 
 
 def cmd_report(db, cfg, domain, output_dir) -> None:
-    findings = db.get_findings(target_domain=domain, limit=5000)
+    findings = [{**f, "details": db.get_finding_details(f["id"])}
+                for f in db.get_findings(target_domain=domain, limit=5000)]
     subdomains = db.get_subdomains(domain, limit=5000)
     urls = db.get_archived_urls(domain, limit=5000)
     if not (findings or subdomains or urls):
@@ -173,6 +229,13 @@ def cmd_report(db, cfg, domain, output_dir) -> None:
     console.print(f"[green]✓ Report written: {path}[/green]")
 
 
+def add_machine_output(p) -> None:
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--json", dest="fmt", action="store_const", const="json", help="Output JSON")
+    g.add_argument("--txt", dest="fmt", action="store_const", const="txt",
+                   help="One value per line (pipe into httpx / nuclei)")
+
+
 def main() -> None:
     # Windows pipes default to cp1252, which cannot encode the banner box characters
     for stream in (sys.stdout, sys.stderr):
@@ -181,7 +244,7 @@ def main() -> None:
         description="OSINT Reconnaissance Tool - Passive intelligence gathering",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--config", default="config.yaml", help="Path to config file")
+    parser.add_argument("--config", help="Path to config file (default: ./config.yaml if present)")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     scan = subparsers.add_parser("scan", help="Scan a domain")
@@ -189,11 +252,14 @@ def main() -> None:
     scan.add_argument("--type", choices=["full", "files", "configs", "backups", "admin",
                                          "subdomains", "wayback"], default="full",
                       help="Type of scan to perform")
+    scan.add_argument("--diff", action="store_true", help="Print subdomains/URLs new since the last scan")
+    scan.add_argument("--json", action="store_true", help="With --diff: print the diff as JSON only")
 
     lst = subparsers.add_parser("list", help="List findings")
     lst.add_argument("--domain", help="Filter by domain")
     lst.add_argument("--limit", type=int, default=50)
     lst.add_argument("--risk", choices=["low", "medium", "high", "critical"], help="Filter by risk level")
+    lst.add_argument("--json", dest="fmt", action="store_const", const="json", help="Output JSON")
 
     show = subparsers.add_parser("show", help="Show finding details")
     show.add_argument("id", type=int)
@@ -203,37 +269,44 @@ def main() -> None:
 
     subs = subparsers.add_parser("subdomains", help="List stored subdomains")
     subs.add_argument("domain")
-    subs.add_argument("--limit", type=int, default=500)
+    subs.add_argument("--limit", type=int, help="Max rows (default 500, unlimited with --json/--txt)")
+    add_machine_output(subs)
 
     urls = subparsers.add_parser("urls", help="List archived URLs")
     urls.add_argument("domain")
     urls.add_argument("--interesting", action="store_true", help="Only interesting URLs")
-    urls.add_argument("--limit", type=int, default=200)
+    urls.add_argument("--limit", type=int, help="Max rows (default 200, unlimited with --json/--txt)")
+    add_machine_output(urls)
 
     rep = subparsers.add_parser("report", help="Generate markdown report for a domain")
     rep.add_argument("domain")
     rep.add_argument("--output-dir", help="Report output directory")
 
     args = parser.parse_args()
+    machine = bool(getattr(args, "fmt", None) or getattr(args, "json", False))
+    if args.command in ("subdomains", "urls") and args.limit is None:
+        # SQLite: LIMIT -1 means no limit, so piped output is never silently truncated
+        args.limit = -1 if args.fmt else (500 if args.command == "subdomains" else 200)
 
     cfg = load_config(args.config)
     setup_logging(cfg)
     db = DatabaseHandler(cfg.get("database", {}).get("path", "osint_recon.db"))
 
-    display_banner()
+    if not machine:  # stdout must stay clean for pipes and JSON parsers
+        display_banner()
 
     if args.command == "scan":
-        scan_domain(cfg, db, args.domain, args.type)
+        scan_domain(cfg, db, args.domain.lower(), args.type, args.diff, args.json)
     elif args.command == "list":
-        cmd_list(db, args.domain, args.limit, args.risk)
+        cmd_list(db, args.domain, args.limit, args.risk, args.fmt)
     elif args.command == "show":
         cmd_show(db, args.id)
     elif args.command == "stats":
         cmd_stats(db, args.domain)
     elif args.command == "subdomains":
-        cmd_subdomains(db, args.domain, args.limit)
+        cmd_subdomains(db, args.domain, args.limit, args.fmt)
     elif args.command == "urls":
-        cmd_urls(db, args.domain, args.interesting, args.limit)
+        cmd_urls(db, args.domain, args.interesting, args.limit, args.fmt)
     elif args.command == "report":
         cmd_report(db, cfg, args.domain, args.output_dir)
     else:

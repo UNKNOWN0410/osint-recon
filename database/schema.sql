@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS subdomains (
     target_domain TEXT NOT NULL,
     subdomain TEXT NOT NULL,
     resolved_ips TEXT DEFAULT '',
+    sources TEXT DEFAULT '',
+    first_scan_id INTEGER,
     first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (target_domain, subdomain)
 );
@@ -35,6 +37,14 @@ CREATE TABLE IF NOT EXISTS archived_urls (
     target_domain TEXT NOT NULL,
     url TEXT NOT NULL,
     interesting INTEGER DEFAULT 0,
+    first_scan_id INTEGER,
     first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (target_domain, url)
+);
+
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_domain TEXT NOT NULL,
+    scan_type TEXT NOT NULL,
+    started_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

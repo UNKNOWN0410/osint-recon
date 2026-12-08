@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -23,6 +23,20 @@ INTERESTING = re.compile(
 )
 
 
+def cdx_urls(domain: str, limit: int = 5000, collapse: bool = True, timeout: int = 60) -> List[str]:
+    """Archived URLs (HTTP 200 captures) of domain and its subdomains.
+    Raises on network/HTTP/JSON errors so callers can tell "CDX failed" from "nothing archived"."""
+    params = {"url": f"*.{domain}", "output": "json", "fl": "original,timestamp,statuscode",
+              "filter": "statuscode:200", "limit": str(limit)}
+    if collapse:
+        params["collapse"] = "urlkey"
+    resp = requests.get(CDX_URL, params=params, timeout=timeout, headers={"User-Agent": "osint-recon/2.2"})
+    resp.raise_for_status()
+    rows = resp.json() if resp.text.strip() else []
+    # rows[0] is the header row
+    return [row[0] for row in rows[1:] if row and row[0].startswith("http")]
+
+
 class WaybackHarvester:
     def __init__(self, cfg: Dict[str, Any], db):
         self.cfg = cfg
@@ -30,35 +44,18 @@ class WaybackHarvester:
         self.max_urls = int(cfg.get("max_urls", 5000))
         self.collapse = bool(cfg.get("collapse", True))
 
-    def harvest(self, domain: str) -> Dict[str, Any]:
+    def harvest(self, domain: str, scan_id: Optional[int] = None) -> Dict[str, Any]:
         log.info("Harvesting archived URLs for %s", domain)
-        params = {
-            "url": f"*.{domain}",
-            "output": "json",
-            "fl": "original,timestamp,statuscode",
-            "filter": "statuscode:200",
-            "collapse": "urlkey" if self.collapse else None,
-            "limit": str(self.max_urls),
-        }
-        params = {k: v for k, v in params.items() if v is not None}
-
-        urls: List[str] = []
         try:
-            resp = requests.get(CDX_URL, params=params, timeout=60,
-                                headers={"User-Agent": "osint-recon/2.0"})
-            if resp.status_code == 200:
-                rows = resp.json()
-                # rows[0] is the header row
-                for row in rows[1:]:
-                    if len(row) >= 1 and row[0].startswith("http"):
-                        urls.append(row[0])
+            urls = cdx_urls(domain, self.max_urls, self.collapse)
         except (requests.RequestException, ValueError) as e:
             log.warning("wayback CDX query failed: %s", e)
+            urls = []
 
         interesting = [u for u in urls if INTERESTING.search(u)]
         log.info("Harvested %d URLs (%d interesting) for %s", len(urls), len(interesting), domain)
 
         for url in urls:
             self.db.save_archived_url(target_domain=domain, url=url,
-                                      interesting=bool(INTERESTING.search(url)))
+                                      interesting=bool(INTERESTING.search(url)), scan_id=scan_id)
         return {"total": len(urls), "interesting": interesting, "urls": urls}

@@ -5,7 +5,7 @@
 # Serper.dev Search API (Google dorking)
 search_api:
   provider: "serper"
-  api_key: "YOUR_SERPER_API_KEY_HERE"  # https://serper.dev
+  api_key: ""   # https://serper.dev — or set SERPER_API_KEY
   rate_limit_delay: 1.0   # seconds between requests
   max_results_per_query: 10
 
@@ -32,10 +32,17 @@ modules:
     crt_sh_timeout: 40      # crt.sh can be slow — hard timeout in seconds
     resolve_dns: true       # resolve found subdomains to IPs
     wordlist: ""            # optional brute-force wordlist path ("" = disabled)
+    takeover_check: true    # DNS-over-HTTPS check of unresolved hosts for dangling CNAMEs
   wayback:
     enabled: true
     max_urls: 5000          # cap archived URLs harvested per domain
     collapse: true          # deduplicate URLs
+
+# Extra passive subdomain sources (crt.sh, certspotter, HackerTarget need no key).
+# Environment variables override these: VT_API_KEY, OTX_API_KEY.
+api_keys:
+  virustotal: ""          # https://www.virustotal.com/gui/my-apikey
+  otx: ""                 # https://otx.alienvault.com/api
 
 # Risk scoring
 risk_scoring:
