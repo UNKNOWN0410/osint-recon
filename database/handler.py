@@ -233,6 +233,34 @@ class DatabaseHandler:
             conn.close()
 
     # ------------------------------------------------------------------ #
+    # Live hosts (httpx)
+    # ------------------------------------------------------------------ #
+    def save_live_host(self, target_domain: str, row: Dict[str, Any], scan_id: Optional[int] = None) -> None:
+        cols = ("host", "status_code", "title", "tech", "webserver", "ips")
+        conn = self._get_connection()
+        try:
+            with conn:
+                conn.execute(
+                    f"""INSERT INTO live_hosts (target_domain, url, {", ".join(cols)}, first_scan_id)
+                        VALUES (?, ?, {", ".join("?" * len(cols))}, ?)
+                        ON CONFLICT (target_domain, url) DO UPDATE SET
+                        {", ".join(f"{c} = excluded.{c}" for c in cols)}, last_seen = CURRENT_TIMESTAMP""",
+                    (target_domain, row["url"], *(row.get(c) for c in cols), scan_id),
+                )
+        except sqlite3.Error as e:
+            log.error("Failed to save live host: %s", e)
+        finally:
+            conn.close()
+
+    def get_live_hosts(self, target_domain: str) -> List[Dict[str, Any]]:
+        conn = self._get_connection()
+        try:
+            return [dict(r) for r in conn.execute(
+                "SELECT * FROM live_hosts WHERE target_domain = ? ORDER BY url", (target_domain,))]
+        finally:
+            conn.close()
+
+    # ------------------------------------------------------------------ #
     # Scan history (for --diff)
     # ------------------------------------------------------------------ #
     def start_scan(self, target_domain: str, scan_type: str = "full") -> Tuple[int, bool]:

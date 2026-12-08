@@ -48,3 +48,19 @@ CREATE TABLE IF NOT EXISTS scans (
     scan_type TEXT NOT NULL,
     started_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS live_hosts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_domain TEXT NOT NULL,
+    url TEXT NOT NULL,
+    host TEXT,
+    status_code INTEGER,
+    title TEXT,
+    tech TEXT,
+    webserver TEXT,
+    ips TEXT,
+    first_scan_id INTEGER,
+    first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
+    last_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (target_domain, url)
+);
