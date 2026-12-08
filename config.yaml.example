@@ -44,6 +44,20 @@ api_keys:
   virustotal: ""          # https://www.virustotal.com/gui/my-apikey
   otx: ""                 # https://otx.alienvault.com/api
 
+# Active stage (probe / nuclei). Only for assets you own or that are in scope.
+active:
+  httpx_bin: "httpx-toolkit"   # Kali name; "httpx" elsewhere
+  nuclei_bin: "nuclei"
+  rate_limit: 10
+  concurrency: 5
+  headers: []                  # e.g. ["X-Bug-Bounty: yourhandle"]
+  exclude: {}                  # e.g. {example.com: ["legacy.*"]}
+
+# Monitor alerts. Prefer env vars: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+telegram:
+  bot_token: ""
+  chat_id: ""
+
 # Risk scoring
 risk_scoring:
   enabled: true

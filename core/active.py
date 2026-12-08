@@ -38,8 +38,9 @@ def public_only(hosts: List[str], allow_private: bool = False) -> List[str]:
     """Keep hosts whose every resolved address is globally routable."""
     keep = []
     for host in hosts:
+        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host  # drop :port, keep IPv6 intact
         try:
-            ips = {ipaddress.ip_address(i[4][0].split("%")[0]) for i in socket.getaddrinfo(host, None)}
+            ips = {ipaddress.ip_address(i[4][0].split("%")[0]) for i in socket.getaddrinfo(name, None)}
         except (OSError, ValueError):
             log.debug("%s does not resolve, skipped", host)
             continue

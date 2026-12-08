@@ -57,3 +57,78 @@ def test_run_httpx_feeds_stdin_and_parses():
     assert rows[0]["title"] == "OWASP Juice Shop"
     cmd = run.call_args[0][0]
     assert "-H" in cmd and run.call_args[1]["input"] == "127.0.0.1:3000\n"
+
+
+# ---- monitor --------------------------------------------------------------- #
+import logging  # noqa: E402
+import subprocess  # noqa: E402
+
+import requests  # noqa: E402
+
+from core import monitor  # noqa: E402
+from database.handler import DatabaseHandler  # noqa: E402
+
+
+def test_watchlist_parsing():
+    wl = monitor.parse_watchlist("# comment\nExample.com\n\ntarget.com active  # in scope\n")
+    assert wl == [("example.com", False), ("target.com", True)]
+
+
+def test_telegram_token_never_logged(caplog):
+    cfg = {"telegram": {"bot_token": "123:SECRET", "chat_id": "42"}}
+    err = requests.ConnectionError("HTTPSConnectionPool(host='api.telegram.org'): /bot123:SECRET/sendMessage")
+    with patch("core.monitor.requests.post", side_effect=err), caplog.at_level(logging.WARNING):
+        assert monitor.telegram_send(cfg, "hi") is False
+    assert "SECRET" not in caplog.text and "<token>" in caplog.text
+
+
+def test_telegram_message_truncated():
+    cfg = {"telegram": {"bot_token": "t", "chat_id": "1"}}
+    with patch("core.monitor.requests.post", return_value=MagicMock(status_code=200)) as post:
+        monitor.telegram_send(cfg, "x" * 10_000)
+    assert len(post.call_args[1]["data"]["text"]) <= 4096
+
+
+def test_monitor_baseline_then_changes(tmp_path):
+    db = DatabaseHandler(str(tmp_path / "m.db"))
+    calls = []
+
+    def fake_scan(domain):
+        scan_id, had = db.start_scan(domain)
+        db.save_subdomain(domain, "www." + domain, scan_id=scan_id)
+        if had:  # second run finds a new host and a leaked .env
+            db.save_subdomain(domain, "staging." + domain, scan_id=scan_id)
+            db.save_archived_url(domain, f"https://{domain}/.env", scan_id=scan_id)
+        calls.append(domain)
+        return scan_id, had
+
+    with patch("core.monitor.telegram_send", return_value=True):
+        first = monitor.run({}, db, [("x.com", False)], fake_scan)
+        second = monitor.run({}, db, [("x.com", False)], fake_scan)
+        third = monitor.run({}, db, [("x.com", False)], fake_scan)
+    assert "baseline" in first[0]
+    assert "staging.x.com" in second[0] and ".env" in second[0]
+    assert third == []  # nothing new -> no alert
+
+
+def test_passive_watch_entry_never_probes(tmp_path):
+    db = DatabaseHandler(str(tmp_path / "m.db"))
+    db.start_scan("x.com")
+
+    def fake_scan(domain):
+        scan_id, had = db.start_scan(domain)
+        db.save_subdomain(domain, "new." + domain, scan_id=scan_id)
+        return scan_id, had
+
+    with patch("core.monitor.telegram_send"), patch("core.active.probe") as probe:
+        monitor.run({}, db, [("x.com", False)], fake_scan)
+    probe.assert_not_called()
+
+
+def test_active_commands_refuse_without_flag(tmp_path):
+    cfg = tmp_path / "c.yaml"
+    cfg.write_text(f"database: {{path: '{(tmp_path / 'c.db').as_posix()}'}}\nlogging: {{log_to_file: false}}\n")
+    for cmd in ("probe", "nuclei"):
+        r = subprocess.run([sys.executable, str(ROOT / "cli.py"), "--config", str(cfg), cmd, "x.com"],
+                           capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 2, cmd

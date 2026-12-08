@@ -20,6 +20,11 @@ DEFAULTS: Dict[str, Any] = {
         "wayback": {"enabled": True, "max_urls": 5000, "collapse": True},
     },
     "api_keys": {"virustotal": "", "otx": ""},
+    # active stage (httpx / nuclei): only ever run against targets you are authorized to test
+    "active": {"httpx_bin": "httpx-toolkit", "nuclei_bin": "nuclei", "rate_limit": 10, "concurrency": 5,
+               "headers": [], "templates": [], "severity": "low,medium,high,critical",
+               "exclude_tags": "dos,fuzz,intrusive", "exclude": {}, "timeout": 3600},
+    "telegram": {"bot_token": "", "chat_id": ""},
     "risk_scoring": {"enabled": True},
     "reporting": {"output_dir": "reports"},
 }
@@ -29,6 +34,8 @@ ENV_KEYS = {
     "SERPER_API_KEY": ("search_api", "api_key"),
     "VT_API_KEY": ("api_keys", "virustotal"),
     "OTX_API_KEY": ("api_keys", "otx"),
+    "TELEGRAM_BOT_TOKEN": ("telegram", "bot_token"),
+    "TELEGRAM_CHAT_ID": ("telegram", "chat_id"),
 }
 
 DEFAULT_PATH = "config.yaml"

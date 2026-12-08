@@ -27,7 +27,7 @@ def correlate(domain: str, findings: List[Dict], subdomains: List[Dict],
 
 def generate_markdown_report(domain: str, findings: List[Dict],
                              subdomains: List[Dict], urls: List[Dict],
-                             output_dir: str = "reports") -> str:
+                             output_dir: str = "reports", live: List[Dict] = None) -> str:
     """Write a markdown report and return its path."""
     os.makedirs(output_dir, exist_ok=True)
     path = os.path.join(output_dir, f"{domain.replace('.', '_')}_report.md")
@@ -43,6 +43,7 @@ def generate_markdown_report(domain: str, findings: List[Dict],
         f"- **Findings:** {len(findings)}",
         f"- **Subdomains:** {len(subdomains)}",
         f"- **Archived URLs:** {len(urls)}",
+        f"- **Live web hosts:** {len(live or [])}",
         "",
         "### Findings by risk",
         "",
@@ -60,6 +61,12 @@ def generate_markdown_report(domain: str, findings: List[Dict],
             ip = f" (`{s['resolved_ips']}`)" if s.get("resolved_ips") else ""
             src = f" _[{s['sources']}]_" if s.get("sources") else ""
             lines.append(f"- {s['subdomain']}{ip}{src}")
+
+    if live:
+        lines += ["", "## Live web hosts", "", "| URL | Status | Title | Tech / server |", "|---|---|---|---|"]
+        for h in live:
+            tech = ", ".join(filter(None, [h.get("tech"), h.get("webserver")]))
+            lines.append(f"| {h['url']} | {h.get('status_code') or ''} | {(h.get('title') or '').replace('|', '/')} | {tech} |")
 
     if findings:
         lines += ["", "## Findings", ""]

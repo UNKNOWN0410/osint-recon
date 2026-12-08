@@ -16,7 +16,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from core import evidence
+from core import active, evidence, monitor
 from core.google_dorks import GoogleDorks
 from core.subdomain_enum import SubdomainEnumerator
 from core.wayback import WaybackHarvester
@@ -42,7 +42,7 @@ def display_banner() -> None:
 
 
 def scan_domain(cfg, db, domain: str, scan_type: str = "full", diff: bool = False,
-                as_json: bool = False) -> None:
+                as_json: bool = False):
     """Run one or all scan modules against a domain."""
     modules = cfg.get("modules", {})
     scan_id, had_previous = db.start_scan(domain, scan_type)
@@ -81,6 +81,68 @@ def scan_domain(cfg, db, domain: str, scan_type: str = "full", diff: bool = Fals
         show_diff(db, domain, scan_id, had_previous, as_json)
     if not as_json:
         console.print(f"\n[green]✓ Scan completed for {domain}[/green]")
+    return scan_id, had_previous
+
+
+AUTH_HELP = ("I am authorized to actively test this target (own asset, or in scope of a "
+             "bug bounty program); httpx/nuclei send traffic to it")
+
+
+def require_authorized(args) -> None:
+    if not args.authorized:
+        console.print("[red]This command sends traffic to the target. Re-run with --authorized "
+                      "only if you own it or it is in scope of a program you are on.[/red]")
+        sys.exit(2)
+
+
+def cmd_probe(cfg, db, domain, hosts, allow_private) -> None:
+    hosts = hosts.split(",") if hosts else [domain] + [s["subdomain"] for s in db.get_subdomains(domain, limit=-1)]
+    try:
+        live = active.probe(db, domain, hosts, cfg.get("active", {}), allow_private=allow_private)
+    except active.ActiveError as e:
+        console.print(f"[red]{e}[/red]")
+        sys.exit(1)
+    table = Table(title=f"Live hosts for {domain} ({len(live)})", box=box.ROUNDED)
+    for col in ("URL", "Status", "Title", "Tech / server"):
+        table.add_column(col)
+    for h in live:
+        table.add_row(h["url"], str(h["status_code"]), (h["title"] or "")[:40],
+                      ", ".join(filter(None, [h["tech"], h["webserver"]]))[:40])
+    console.print(table)
+
+
+def cmd_nuclei(cfg, db, domain) -> None:
+    urls = [h["url"] for h in db.get_live_hosts(domain)]
+    if not urls:
+        console.print(f"[yellow]No live hosts stored for {domain}. Run: osint-recon probe {domain} --authorized[/yellow]")
+        return
+    try:
+        found = active.run_nuclei(urls, cfg.get("active", {}))
+    except active.ActiveError as e:
+        console.print(f"[red]{e}[/red]")
+        sys.exit(1)
+    active.save_nuclei(db, domain, found)
+    console.print(f"[green]nuclei: {len(found)} finding(s) on {len(urls)} URL(s)[/green]")
+    for f in sorted(found, key=lambda f: -f["score"]):
+        console.print(f"  [{f['risk_level']}] {f['summary']}  {f['details']['url']}")
+
+
+def cmd_monitor(cfg, db, watchlist_path, telegram_test) -> None:
+    if telegram_test:
+        ok = monitor.telegram_send(cfg, "osint-recon: Telegram alerts are working.")
+        console.print("[green]sent[/green]" if ok else "[red]not sent (check TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)[/red]")
+        return
+    try:
+        with open(watchlist_path, encoding="utf-8") as f:
+            watch = monitor.parse_watchlist(f.read())
+    except OSError as e:
+        console.print(f"[red]Cannot read watch list: {e}[/red]")
+        sys.exit(1)
+    if not watch:
+        console.print("[yellow]Watch list is empty, nothing to do.[/yellow]")
+        return
+    sent = monitor.run(cfg, db, watch, lambda d: scan_domain(cfg, db, d, "full"))
+    console.print(f"[green]monitor: {len(watch)} domain(s) checked, {len(sent)} alert(s)[/green]")
 
 
 def show_diff(db, domain: str, scan_id: int, had_previous: bool, as_json: bool) -> None:
@@ -225,7 +287,8 @@ def cmd_report(db, cfg, domain, output_dir) -> None:
         console.print(f"[yellow]Nothing stored for {domain} — scan it first.[/yellow]")
         return
     path = generate_markdown_report(domain, findings, subdomains, urls,
-                                    output_dir or cfg.get("reporting", {}).get("output_dir", "reports"))
+                                    output_dir or cfg.get("reporting", {}).get("output_dir", "reports"),
+                                    live=db.get_live_hosts(domain))
     console.print(f"[green]✓ Report written: {path}[/green]")
 
 
@@ -282,6 +345,21 @@ def main() -> None:
     rep.add_argument("domain")
     rep.add_argument("--output-dir", help="Report output directory")
 
+    prb = subparsers.add_parser("probe", help="ACTIVE: find live web hosts with httpx (needs --authorized)")
+    prb.add_argument("domain")
+    prb.add_argument("--authorized", action="store_true", help=AUTH_HELP)
+    prb.add_argument("--hosts", help="Comma-separated hosts instead of the stored subdomains")
+    prb.add_argument("--allow-private", action="store_true",
+                     help="Also probe private/loopback addresses (your own lab only)")
+
+    nuc = subparsers.add_parser("nuclei", help="ACTIVE: run nuclei on stored live hosts (needs --authorized)")
+    nuc.add_argument("domain")
+    nuc.add_argument("--authorized", action="store_true", help=AUTH_HELP)
+
+    mon = subparsers.add_parser("monitor", help="Re-scan a watch list and alert on changes (for cron)")
+    mon.add_argument("--watchlist", default="watchlist.txt", help="One domain per line; add 'active' to probe")
+    mon.add_argument("--telegram-test", action="store_true", help="Send one test message and exit")
+
     args = parser.parse_args()
     machine = bool(getattr(args, "fmt", None) or getattr(args, "json", False))
     if args.command in ("subdomains", "urls") and args.limit is None:
@@ -309,6 +387,14 @@ def main() -> None:
         cmd_urls(db, args.domain, args.interesting, args.limit, args.fmt)
     elif args.command == "report":
         cmd_report(db, cfg, args.domain, args.output_dir)
+    elif args.command == "probe":
+        require_authorized(args)
+        cmd_probe(cfg, db, args.domain.lower(), args.hosts, args.allow_private)
+    elif args.command == "nuclei":
+        require_authorized(args)
+        cmd_nuclei(cfg, db, args.domain.lower())
+    elif args.command == "monitor":
+        cmd_monitor(cfg, db, args.watchlist, args.telegram_test)
     else:
         parser.print_help()
 
