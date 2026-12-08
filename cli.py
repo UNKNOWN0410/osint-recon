@@ -13,6 +13,7 @@ import sys
 
 from rich import box
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -124,7 +125,7 @@ def cmd_nuclei(cfg, db, domain) -> None:
     active.save_nuclei(db, domain, found)
     console.print(f"[green]nuclei: {len(found)} finding(s) on {len(urls)} URL(s)[/green]")
     for f in sorted(found, key=lambda f: -f["score"]):
-        console.print(f"  [{f['risk_level']}] {f['summary']}  {f['details']['url']}")
+        console.print(escape(f"  [{f['risk_level']}] {f['summary']}  {f['details']['url']}"))
 
 
 def cmd_monitor(cfg, db, watchlist_path, telegram_test) -> None:
