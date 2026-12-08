@@ -3,7 +3,7 @@
 A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnaissance and attack surface discovery.
 
 [![tests](https://github.com/UNKNOWN0410/osint-recon/actions/workflows/tests.yml/badge.svg)](https://github.com/UNKNOWN0410/osint-recon/actions/workflows/tests.yml)
-![Python](https://img.shields.io/badge/Python-3.9%2B-blue)
+![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
 
@@ -22,7 +22,7 @@ A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnais
 - **Pipeline-friendly output**: `--txt` (one host per line) and `--json`, ready for `httpx` / `nuclei`
 - **SQLite storage**: ACID transactions, built-in deduplication, scan history
 - **Markdown reports**: per-domain intelligence reports with correlation ([sample](docs/sample-report.md))
-- **Packaged & tested**: `pipx install`, pytest suite on Python 3.9–3.13 in CI
+- **Packaged & tested**: `pipx install`, pytest suite on Python 3.10–3.13 in CI
 
 ---
 
@@ -106,7 +106,7 @@ osint-recon/
 │   └── logging_setup.py     # console + file logging
 ├── tests/                   # pytest suite (35 tests)
 ├── docs/sample-report.md    # real report output
-├── .github/workflows/       # CI: pytest on Python 3.9–3.13
+├── .github/workflows/       # CI: pytest on Python 3.10–3.13
 ├── cli.py                   # CLI entry point
 ├── config.yaml.example
 └── pyproject.toml           # packaging

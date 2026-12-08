@@ -7,7 +7,7 @@ name = "osint-recon"
 version = "2.2.0"
 description = "Modular OSINT reconnaissance framework — passive intelligence gathering"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "UNKNOWN0410" }]
 keywords = ["osint", "recon", "security", "passive", "intelligence"]
