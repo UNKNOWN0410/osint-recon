@@ -283,12 +283,13 @@ def cmd_report(db, cfg, domain, output_dir) -> None:
                 for f in db.get_findings(target_domain=domain, limit=5000)]
     subdomains = db.get_subdomains(domain, limit=5000)
     urls = db.get_archived_urls(domain, limit=5000)
-    if not (findings or subdomains or urls):
+    live = db.get_live_hosts(domain)
+    if not (findings or subdomains or urls or live):
         console.print(f"[yellow]Nothing stored for {domain} — scan it first.[/yellow]")
         return
     path = generate_markdown_report(domain, findings, subdomains, urls,
                                     output_dir or cfg.get("reporting", {}).get("output_dir", "reports"),
-                                    live=db.get_live_hosts(domain))
+                                    live=live)
     console.print(f"[green]✓ Report written: {path}[/green]")
 
 

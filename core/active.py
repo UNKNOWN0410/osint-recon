@@ -14,6 +14,7 @@ import fnmatch
 import ipaddress
 import json
 import logging
+import re
 import shutil
 import socket
 import subprocess
@@ -59,8 +60,9 @@ def find_tool(name: str) -> str:
     if not path:
         raise ActiveError(f"{name} not found on PATH (Kali: apt install httpx-toolkit nuclei)")
     out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=60)
-    if "projectdiscovery" not in (out.stdout + out.stderr).lower() and \
-            "current version" not in (out.stdout + out.stderr).lower():
+    text = (out.stdout + out.stderr).lower()
+    # httpx-toolkit: "Current Version: v1.9.0"; nuclei: "Nuclei Engine Version: v3.11.1"
+    if not re.search(r"projectdiscovery|(current|engine) version: v\d", text):
         raise ActiveError(f"{path} is not the ProjectDiscovery tool; set active.httpx_bin / nuclei_bin")
     return path
 
