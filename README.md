@@ -2,6 +2,8 @@
 
 A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnaissance and attack surface discovery.
 
+![demo: scan --diff, --txt export, findings](docs/demo.gif)
+
 [![tests](https://github.com/UNKNOWN0410/osint-recon/actions/workflows/tests.yml/badge.svg)](https://github.com/UNKNOWN0410/osint-recon/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
