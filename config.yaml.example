@@ -52,6 +52,12 @@ active:
   concurrency: 5
   headers: []                  # e.g. ["X-Bug-Bounty: yourhandle"]
   exclude: {}                  # e.g. {example.com: ["legacy.*"]}
+  screenshot_dir: "screenshots" # probe --screenshots saves PNGs here
+  system_chrome: true          # use installed Chrome/Chromium (Kali: apt install chromium)
+  ffuf_bin: "ffuf"
+  ffuf_wordlist: "/usr/share/seclists/Discovery/Web-Content/common.txt"
+  ffuf_maxtime: 300            # seconds per host
+  ffuf_match: "200,204,301,302,307,401,403"
 
 # Monitor alerts. Prefer env vars: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 telegram:

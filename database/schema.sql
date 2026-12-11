@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS live_hosts (
     tech TEXT,
     webserver TEXT,
     ips TEXT,
+    screenshot TEXT,
     first_scan_id INTEGER,
     first_seen DATETIME DEFAULT CURRENT_TIMESTAMP,
     last_seen DATETIME DEFAULT CURRENT_TIMESTAMP,

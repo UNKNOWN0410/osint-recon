@@ -1,4 +1,5 @@
-"""Active stage: live-host probing (httpx) and vulnerability templates (nuclei).
+"""Active stage: live-host probing + screenshots (httpx), vulnerability templates (nuclei)
+and content discovery (ffuf).
 
 Unlike everything in `scan`, these send traffic to the target. Guard rails:
   - callers must pass an explicit authorization flag (enforced in the CLI)
@@ -6,6 +7,7 @@ Unlike everything in `scan`, these send traffic to the target. Guard rails:
     so a public name pointing at 10.x never makes this box scan its own network
   - per-domain exclude patterns from config (bug bounty out-of-scope lists)
   - nuclei runs without dos / fuzz / intrusive templates and with a rate limit
+  - ffuf is rate-limited, auto-calibrated and capped in time per host
 """
 
 from __future__ import annotations
@@ -14,10 +16,12 @@ import fnmatch
 import ipaddress
 import json
 import logging
+import os
 import re
 import shutil
 import socket
 import subprocess
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
 from core.risk import level_for
@@ -25,6 +29,11 @@ from core.risk import level_for
 log = logging.getLogger("osint_recon.active")
 
 NUCLEI_SCORE = {"info": 10, "low": 30, "medium": 55, "high": 75, "critical": 90}
+# paths that matter if ffuf finds them reachable
+SENSITIVE_PATH = re.compile(
+    r"(^|/)(\.git|\.env|\.svn|\.hg|\.DS_Store|\.htpasswd|wp-config|config\.(php|json|ya?ml)|"
+    r"backups?|[^/]*\.(bak|sql|old|zip|tar|gz)$|phpinfo|server-status|actuator|swagger|"
+    r"api-docs|graphql|admin|debug|console)", re.I)
 
 
 class ActiveError(RuntimeError):
@@ -53,16 +62,16 @@ def public_only(hosts: List[str], allow_private: bool = False) -> List[str]:
     return keep
 
 
-def find_tool(name: str) -> str:
+def find_tool(name: str, version_flag: str = "-version") -> str:
     """Return the binary path, insisting it is the ProjectDiscovery tool
     (on Kali /usr/bin/httpx is an unrelated Python HTTP client)."""
     path = shutil.which(name)
     if not path:
-        raise ActiveError(f"{name} not found on PATH (Kali: apt install httpx-toolkit nuclei)")
-    out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=60)
+        raise ActiveError(f"{name} not found on PATH (Kali: apt install httpx-toolkit nuclei ffuf)")
+    out = subprocess.run([path, version_flag], capture_output=True, text=True, timeout=60)
     text = (out.stdout + out.stderr).lower()
-    # httpx-toolkit: "Current Version: v1.9.0"; nuclei: "Nuclei Engine Version: v3.11.1"
-    if not re.search(r"projectdiscovery|(current|engine) version: v\d", text):
+    # httpx-toolkit: "Current Version: v1.9.0"; nuclei: "Nuclei Engine Version: v3.11.1"; ffuf: "ffuf version: 2.1.0"
+    if not re.search(r"projectdiscovery|(current|engine) version: v\d|ffuf version: \d", text):
         raise ActiveError(f"{path} is not the ProjectDiscovery tool; set active.httpx_bin / nuclei_bin")
     return path
 
@@ -88,12 +97,16 @@ def _headers(cfg: Dict[str, Any]) -> List[str]:
     return [a for h in cfg.get("headers", []) for a in ("-H", h)]
 
 
-def run_httpx(hosts: List[str], cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def run_httpx(hosts: List[str], cfg: Dict[str, Any], screenshots: bool = False) -> List[Dict[str, Any]]:
     if not hosts:
         return []
     cmd = [find_tool(cfg.get("httpx_bin", "httpx-toolkit")), "-json", "-silent", "-nc",
            "-title", "-tech-detect", "-status-code", "-ip", "-server",
            "-rl", str(cfg.get("rate_limit", 10)), *_headers(cfg)]
+    if screenshots:  # headless Chrome; PNGs land in <screenshot_dir>/screenshot/<host>/
+        cmd += ["-screenshot", "-srd", os.path.abspath(cfg.get("screenshot_dir", "screenshots"))]
+        if cfg.get("system_chrome", True):
+            cmd.append("-system-chrome")
     log.info("httpx: probing %d hosts", len(hosts))
     return [parse_httpx(r) for r in _run_jsonl(cmd, hosts, int(cfg.get("timeout", 900)))]
 
@@ -107,6 +120,7 @@ def parse_httpx(r: Dict[str, Any]) -> Dict[str, Any]:
         "tech": ",".join(r.get("tech", []) or []),
         "webserver": r.get("webserver", ""),
         "ips": ",".join(r.get("a", []) or []),
+        "screenshot": r.get("screenshot_path") or "",
     }
 
 
@@ -138,23 +152,67 @@ def parse_nuclei(r: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def save_nuclei(db, domain: str, findings: List[Dict[str, Any]]) -> int:
+def run_ffuf(urls: List[str], cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Content discovery on each live URL. One ffuf run per URL (ffuf takes one -u)."""
+    if not urls:
+        return []
+    binary = find_tool(cfg.get("ffuf_bin", "ffuf"), version_flag="-V")
+    wordlist = cfg.get("ffuf_wordlist", "/usr/share/seclists/Discovery/Web-Content/common.txt")
+    if not os.path.isfile(wordlist):
+        raise ActiveError(f"wordlist not found: {wordlist} (Kali: apt install seclists, or set active.ffuf_wordlist)")
+    maxtime = int(cfg.get("ffuf_maxtime", 300))
+    found = []
+    for base in urls:
+        cmd = [binary, "-u", base.rstrip("/") + "/FUZZ", "-w", wordlist, "-json", "-s", "-noninteractive",
+               "-ac",  # auto-calibrate: drops the catch-all 200/404 pages that flood naive fuzzing
+               "-mc", str(cfg.get("ffuf_match", "200,204,301,302,307,401,403")),
+               "-rate", str(cfg.get("rate_limit", 10)), "-t", str(cfg.get("concurrency", 5)),
+               "-maxtime", str(maxtime), *_headers(cfg)]
+        log.info("ffuf: %s (max %ss)", base, maxtime)
+        found += [parse_ffuf(r) for r in _run_jsonl(cmd, [], maxtime + 60)]
+    return found
+
+
+def parse_ffuf(r: Dict[str, Any]) -> Dict[str, Any]:
+    url, status, length = r.get("url", ""), int(r.get("status", 0)), r.get("length", 0)
+    path = urllib.parse.urlparse(url).path or "/"
+    sensitive = bool(SENSITIVE_PATH.search(path))
+    if sensitive:
+        score = 75 if status in (200, 204) else 40
+    else:
+        score = 25 if status in (200, 204) else 15
+    redirect = f" -> {r['redirectlocation']}" if r.get("redirectlocation") else ""
+    return {
+        "finding_type": "ffuf",
+        "score": score,
+        "risk_level": level_for(score),
+        "summary": f"{path} reachable [{status}]{' (sensitive path)' if sensitive else ''}",
+        "details": {"url": url, "status": status, "length": length,
+                    "evidence": f"ffuf: HTTP {status}, {length} bytes{redirect}"},
+    }
+
+
+def save_findings(db, domain: str, findings: List[Dict[str, Any]]) -> int:
+    """Store nuclei or ffuf findings; the key dedupes re-runs."""
     for f in findings:
         d = f["details"]
-        db.save_finding(target_domain=domain, finding_type="nuclei", source_module="core.active",
-                        summary=f["summary"], details=d, risk_level=f["risk_level"],
-                        risk_score=f["score"], key=f"nuclei:{d['template']}:{d['url']}")
+        db.save_finding(target_domain=domain, finding_type=f["finding_type"], source_module="core.active",
+                        summary=f["summary"], details=d, risk_level=f["risk_level"], risk_score=f["score"],
+                        key=f"{f['finding_type']}:{d.get('template', '')}:{d['url']}")
     return len(findings)
 
 
+save_nuclei = save_findings  # older name, used by the monitor
+
+
 def probe(db, domain: str, hosts: List[str], cfg: Dict[str, Any], scan_id: Optional[int] = None,
-          allow_private: bool = False) -> List[Dict[str, Any]]:
+          allow_private: bool = False, screenshots: bool = False) -> List[Dict[str, Any]]:
     """Scope-filter hosts, run httpx, store live hosts. Returns the live rows."""
     patterns = cfg.get("exclude", {}).get(domain, [])
     in_scope = [h for h in hosts if not excluded(h, patterns)]
     if len(in_scope) < len(hosts):
         log.info("excluded %d out-of-scope host(s)", len(hosts) - len(in_scope))
-    live = run_httpx(public_only(in_scope, allow_private), cfg)
+    live = run_httpx(public_only(in_scope, allow_private), cfg, screenshots=screenshots)
     for row in live:
         db.save_live_host(domain, row, scan_id=scan_id)
     log.info("httpx: %d live", len(live))

@@ -128,7 +128,7 @@ def test_passive_watch_entry_never_probes(tmp_path):
 def test_active_commands_refuse_without_flag(tmp_path):
     cfg = tmp_path / "c.yaml"
     cfg.write_text(f"database: {{path: '{(tmp_path / 'c.db').as_posix()}'}}\nlogging: {{log_to_file: false}}\n")
-    for cmd in ("probe", "nuclei"):
+    for cmd in ("probe", "nuclei", "fuzz"):
         r = subprocess.run([sys.executable, str(ROOT / "cli.py"), "--config", str(cfg), cmd, "x.com"],
                            capture_output=True, text=True, encoding="utf-8")
         assert r.returncode == 2, cmd
@@ -139,3 +139,84 @@ def test_real_projectdiscovery_version_strings_accepted():
         with patch("core.active.shutil.which", return_value="/usr/bin/x"), \
                 patch("core.active.subprocess.run", return_value=MagicMock(stdout="", stderr=text)):
             assert active.find_tool("x") == "/usr/bin/x"
+
+
+# ---- ffuf + screenshots ----------------------------------------------------- #
+# shortcut: ffuf.jsonl is hand-written in ffuf 2.x's -json format (Pi was offline); replace with a real Juice Shop run
+
+def test_parse_ffuf_scores_sensitive_paths_higher():
+    rows = [active.parse_ffuf(json.loads(l)) for l in (FIX / "ffuf.jsonl").read_text().splitlines()]
+    ftp, backup, assets = rows
+    assert ftp["score"] == 25 and ftp["details"]["url"] == "http://127.0.0.1:3000/ftp"
+    assert backup["score"] == 40 and "sensitive" in backup["summary"]  # 403: exists but blocked
+    assert assets["score"] == 15 and "-> /assets/" in assets["details"]["evidence"]
+    env = active.parse_ffuf({"url": "http://x.com/.env", "status": 200, "length": 90})
+    assert env["score"] == 75 and env["risk_level"] in ("high", "critical")
+    assert active.parse_ffuf({"url": "http://x.com/administrator-guide", "status": 200})["score"] == 75
+    assert active.parse_ffuf({"url": "http://x.com/blog", "status": 200})["score"] == 25
+
+
+def test_run_ffuf_one_run_per_url_rate_limited(tmp_path):
+    wl = tmp_path / "w.txt"
+    wl.write_text("admin\n")
+    lines = (FIX / "ffuf.jsonl").read_text()
+    with patch("core.active.find_tool", return_value="ffuf") as ft, \
+            patch("core.active.subprocess.run", return_value=MagicMock(stdout=lines)) as run:
+        rows = active.run_ffuf(["http://a.x.com/", "http://b.x.com"], {"ffuf_wordlist": str(wl), "rate_limit": 7})
+    assert ft.call_args[1]["version_flag"] == "-V"
+    assert run.call_count == 2 and len(rows) == 6
+    cmd = run.call_args_list[0][0][0]
+    assert cmd[cmd.index("-u") + 1] == "http://a.x.com/FUZZ"
+    assert cmd[cmd.index("-rate") + 1] == "7" and "-ac" in cmd and "-maxtime" in cmd
+
+
+def test_run_ffuf_missing_wordlist_is_clear_error():
+    with patch("core.active.find_tool", return_value="ffuf"):
+        with pytest.raises(active.ActiveError, match="wordlist"):
+            active.run_ffuf(["http://a.x.com"], {"ffuf_wordlist": "/no/such/list.txt"})
+
+
+def test_ffuf_version_string_accepted():
+    with patch("core.active.shutil.which", return_value="/usr/bin/ffuf"), \
+            patch("core.active.subprocess.run", return_value=MagicMock(stdout="ffuf version: 2.1.0-dev\n", stderr="")):
+        assert active.find_tool("ffuf", version_flag="-V") == "/usr/bin/ffuf"
+
+
+def test_httpx_screenshot_flags_and_path():
+    line = json.loads((FIX / "httpx.jsonl").read_text().splitlines()[0])
+    line["screenshot_path"] = "/tmp/shots/screenshot/127.0.0.1_3000/x.png"
+    with patch("core.active.find_tool", return_value="httpx-toolkit"), \
+            patch("core.active.subprocess.run", return_value=MagicMock(stdout=json.dumps(line))) as run:
+        rows = active.run_httpx(["127.0.0.1:3000"], {"screenshot_dir": "shots"}, screenshots=True)
+    cmd = run.call_args[0][0]
+    assert "-screenshot" in cmd and "-system-chrome" in cmd and cmd[cmd.index("-srd") + 1].endswith("shots")
+    assert rows[0]["screenshot"].endswith("x.png")
+    with patch("core.active.find_tool", return_value="httpx-toolkit"), \
+            patch("core.active.subprocess.run", return_value=MagicMock(stdout="")) as run:
+        active.run_httpx(["a"], {})
+    assert "-screenshot" not in run.call_args[0][0]
+
+
+def test_screenshot_kept_on_reprobe_and_embedded_in_report(tmp_path):
+    from intelligence.report import generate_markdown_report
+    db = DatabaseHandler(str(tmp_path / "s.db"))
+    png = tmp_path / "shots" / "a.png"
+    png.parent.mkdir()
+    png.write_bytes(b"\x89PNG")
+    row = {"url": "http://a.x.com", "host": "a.x.com", "status_code": 200, "title": "A", "screenshot": str(png)}
+    db.save_live_host("x.com", row)
+    db.save_live_host("x.com", {**row, "screenshot": "", "title": "A2"})  # later probe without --screenshots
+    live = db.get_live_hosts("x.com")
+    assert live[0]["screenshot"] == str(png) and live[0]["title"] == "A2"
+    out = tmp_path / "reports"
+    text = open(generate_markdown_report("x.com", [], [], [], str(out), live=live), encoding="utf-8").read()
+    assert "### Screenshots" in text and "](../shots/a.png)" in text
+
+
+def test_ffuf_findings_saved_and_deduped(tmp_path):
+    db = DatabaseHandler(str(tmp_path / "f.db"))
+    rows = [active.parse_ffuf(json.loads(l)) for l in (FIX / "ffuf.jsonl").read_text().splitlines()]
+    active.save_findings(db, "x.com", rows)
+    active.save_findings(db, "x.com", rows)
+    found = db.get_findings(target_domain="x.com", limit=50)
+    assert len(found) == 3 and {f["finding_type"] for f in found} == {"ffuf"}

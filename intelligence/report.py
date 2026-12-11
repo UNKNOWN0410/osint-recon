@@ -67,6 +67,15 @@ def generate_markdown_report(domain: str, findings: List[Dict],
         for h in live:
             tech = ", ".join(filter(None, [h.get("tech"), h.get("webserver")]))
             lines.append(f"| {h['url']} | {h.get('status_code') or ''} | {(h.get('title') or '').replace('|', '/')} | {tech} |")
+        shots = [h for h in live if h.get("screenshot") and os.path.isfile(h["screenshot"])]
+        if shots:
+            lines += ["", "### Screenshots", ""]
+            for h in shots:
+                try:
+                    rel = os.path.relpath(h["screenshot"], output_dir).replace(os.sep, "/")
+                except ValueError:  # Windows: screenshot and report on different drives
+                    rel = h["screenshot"].replace(os.sep, "/")
+                lines += [f"**{h['url']}**", "", f"![{h['url']}]({rel})", ""]
 
     if findings:
         lines += ["", "## Findings", ""]

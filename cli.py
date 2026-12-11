@@ -96,10 +96,11 @@ def require_authorized(args) -> None:
         sys.exit(2)
 
 
-def cmd_probe(cfg, db, domain, hosts, allow_private) -> None:
+def cmd_probe(cfg, db, domain, hosts, allow_private, screenshots=False) -> None:
     hosts = hosts.split(",") if hosts else [domain] + [s["subdomain"] for s in db.get_subdomains(domain, limit=-1)]
     try:
-        live = active.probe(db, domain, hosts, cfg.get("active", {}), allow_private=allow_private)
+        live = active.probe(db, domain, hosts, cfg.get("active", {}), allow_private=allow_private,
+                            screenshots=screenshots)
     except active.ActiveError as e:
         console.print(f"[red]{e}[/red]")
         sys.exit(1)
@@ -110,6 +111,26 @@ def cmd_probe(cfg, db, domain, hosts, allow_private) -> None:
         table.add_row(h["url"], str(h["status_code"]), (h["title"] or "")[:40],
                       ", ".join(filter(None, [h["tech"], h["webserver"]]))[:40])
     console.print(table)
+    shots = sum(1 for h in live if h.get("screenshot"))
+    if screenshots:
+        console.print(f"[green]{shots} screenshot(s) saved; `report {domain}` embeds them[/green]")
+
+
+def cmd_fuzz(cfg, db, domain, wordlist=None) -> None:
+    urls = [h["url"] for h in db.get_live_hosts(domain)]
+    if not urls:
+        console.print(f"[yellow]No live hosts stored for {domain}. Run: osint-recon probe {domain} --authorized[/yellow]")
+        return
+    acfg = {**cfg.get("active", {}), **({"ffuf_wordlist": wordlist} if wordlist else {})}
+    try:
+        found = active.run_ffuf(urls, acfg)
+    except active.ActiveError as e:
+        console.print(f"[red]{e}[/red]")
+        sys.exit(1)
+    active.save_findings(db, domain, found)
+    console.print(f"[green]ffuf: {len(found)} path(s) on {len(urls)} URL(s)[/green]")
+    for f in sorted(found, key=lambda f: -f["score"]):
+        console.print(escape(f"  [{f['risk_level']}] {f['summary']}  {f['details']['url']}"))
 
 
 def cmd_nuclei(cfg, db, domain) -> None:
@@ -353,6 +374,13 @@ def main() -> None:
     prb.add_argument("--hosts", help="Comma-separated hosts instead of the stored subdomains")
     prb.add_argument("--allow-private", action="store_true",
                      help="Also probe private/loopback addresses (your own lab only)")
+    prb.add_argument("--screenshots", action="store_true",
+                     help="Screenshot each live host with headless Chrome (httpx -screenshot)")
+
+    fz = subparsers.add_parser("fuzz", help="ACTIVE: find hidden paths with ffuf on stored live hosts (needs --authorized)")
+    fz.add_argument("domain")
+    fz.add_argument("--authorized", action="store_true", help=AUTH_HELP)
+    fz.add_argument("--wordlist", help="Wordlist path (default: seclists Web-Content/common.txt)")
 
     nuc = subparsers.add_parser("nuclei", help="ACTIVE: run nuclei on stored live hosts (needs --authorized)")
     nuc.add_argument("domain")
@@ -391,7 +419,10 @@ def main() -> None:
         cmd_report(db, cfg, args.domain, args.output_dir)
     elif args.command == "probe":
         require_authorized(args)
-        cmd_probe(cfg, db, args.domain.lower(), args.hosts, args.allow_private)
+        cmd_probe(cfg, db, args.domain.lower(), args.hosts, args.allow_private, args.screenshots)
+    elif args.command == "fuzz":
+        require_authorized(args)
+        cmd_fuzz(cfg, db, args.domain.lower(), args.wordlist)
     elif args.command == "nuclei":
         require_authorized(args)
         cmd_nuclei(cfg, db, args.domain.lower())

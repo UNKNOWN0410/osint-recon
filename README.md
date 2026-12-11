@@ -11,7 +11,7 @@ A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnais
 
 ## 🎯 Features
 
-- **Passive by default**: `scan` never touches the target. Active steps (`probe`, `nuclei`) are separate commands that refuse to run without `--authorized`
+- **Passive by default**: `scan` never touches the target. Active steps (`probe`, `fuzz`, `nuclei`) are separate commands that refuse to run without `--authorized`
 - **Google Dorking** (Serper.dev): exposed documents, configs, backups, admin panels
 - **Subdomain Enumeration from 5 passive sources**: crt.sh, certspotter, HackerTarget, AlienVault OTX and VirusTotal (last two need a key), merged and deduplicated, **with the source of every result recorded**
 - **Wayback Machine harvesting**: archived URLs with attack-surface filtering
@@ -21,7 +21,7 @@ A modular, CLI-based Open Source Intelligence (OSINT) tool for passive reconnais
   - admin / staging / dev / internal hostnames, matched by whole label (`device.x.com` is not `dev`)
   - **subdomain takeover candidates**: a CNAME to a claimable service (S3, GitHub Pages, Heroku, Azure…) whose target is NXDOMAIN, checked over DNS-over-HTTPS so it stays passive
 - **Change tracking**: `scan --diff` shows subdomains and URLs that are new since the last scan
-- **Active stage (opt-in)**: `probe` finds live web hosts with httpx (status, title, tech); `nuclei` runs templates on them (no dos/fuzz/intrusive, rate-limited). Hosts resolving to private/internal IPs are dropped, and per-program out-of-scope patterns are honoured
+- **Active stage (opt-in)**: `probe` finds live web hosts with httpx (status, title, tech, optional `--screenshots` embedded in the report); `fuzz` finds hidden paths with ffuf (rate-limited, auto-calibrated, time-capped; `.git`, `.env`, backups, admin panels scored higher); `nuclei` runs templates on them (no dos/fuzz/intrusive, rate-limited). Hosts resolving to private/internal IPs are dropped, and per-program out-of-scope patterns are honoured
 - **Recon monitor**: `monitor` re-scans a watch list from cron, sends Telegram alerts on new subdomains / exposed files, and probes + nuclei-scans only the *new* hosts of domains you mark `active`
 - **Pipeline-friendly output**: `--txt` (one host per line) and `--json`, ready for `httpx` / `nuclei`
 - **SQLite storage**: ACID transactions, built-in deduplication, scan history
@@ -46,7 +46,7 @@ A config file is optional. API keys can come from environment variables, which o
 | `OTX_API_KEY` | AlienVault OTX passive DNS | optional |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | `monitor` alerts | optional, alerts go to the log without them |
 
-`probe` / `nuclei` need ProjectDiscovery's [httpx](https://github.com/projectdiscovery/httpx) and [nuclei](https://github.com/projectdiscovery/nuclei) (Kali: `apt install httpx-toolkit nuclei`, then `nuclei -update-templates`).
+`probe` / `nuclei` need ProjectDiscovery's [httpx](https://github.com/projectdiscovery/httpx) and [nuclei](https://github.com/projectdiscovery/nuclei) (Kali: `apt install httpx-toolkit nuclei`, then `nuclei -update-templates`). `fuzz` needs [ffuf](https://github.com/ffuf/ffuf) + a wordlist (Kali: `apt install ffuf seclists`); `--screenshots` needs Chromium (`apt install chromium`).
 
 For development:
 
@@ -86,6 +86,8 @@ osint-recon report example.com        # markdown report → reports/
 
 # Active stage: ONLY on assets you own or that are in scope of a program you're on
 osint-recon probe example.com --authorized        # httpx-toolkit on stored subdomains
+osint-recon probe example.com --authorized --screenshots   # + a PNG of each live host
+osint-recon fuzz example.com --authorized         # ffuf: hidden paths on the live hosts
 osint-recon nuclei example.com --authorized       # nuclei on the live hosts found
 osint-recon report example.com                    # report now includes live hosts
 
@@ -110,7 +112,7 @@ osint-recon/
 │   ├── subdomain_enum.py    # crt.sh, certspotter, HackerTarget, OTX, VirusTotal + DNS
 │   ├── wayback.py           # Wayback CDX harvester
 │   ├── evidence.py          # evidence rules: sensitive files, params, hosts, takeover
-│   ├── active.py            # httpx / nuclei wrappers + scope guard rails
+│   ├── active.py            # httpx / ffuf / nuclei wrappers + scope guard rails
 │   ├── monitor.py           # watch list re-scan, Telegram alerts
 │   └── risk.py              # score → level, keyword scoring for dork results
 ├── database/
@@ -122,7 +124,7 @@ osint-recon/
 ├── utils/
 │   ├── config.py            # config loading with defaults
 │   └── logging_setup.py     # console + file logging
-├── tests/                   # pytest suite (47 tests; httpx/nuclei fixtures are real output from a local Juice Shop)
+├── tests/                   # pytest suite (55 tests; httpx/nuclei fixtures are real output from a local Juice Shop)
 ├── docs/sample-report.md    # real report output
 ├── .github/workflows/       # CI: pytest on Python 3.10–3.13
 ├── cli.py                   # CLI entry point
@@ -144,7 +146,7 @@ api_keys:
   virustotal: ""           # or VT_API_KEY
   otx: ""                  # or OTX_API_KEY
 active:
-  rate_limit: 10           # requests/second for httpx and nuclei
+  rate_limit: 10           # requests/second for httpx, ffuf and nuclei
   headers: ["X-Bug-Bounty: yourhandle"]   # many programs require an identifying header
   exclude:                 # out-of-scope hosts per domain (fnmatch patterns)
     example.com: ["legacy.*", "*.corp.example.com"]
