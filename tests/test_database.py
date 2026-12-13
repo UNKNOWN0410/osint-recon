@@ -91,3 +91,17 @@ def test_stats():
         db._get_connection().close()
         import os
         os.unlink(path)
+
+
+def test_rerun_refreshes_score_but_keeps_id(tmp_path):
+    # a scoring change (e.g. /ftp became sensitive) must reach findings already stored
+    db = DatabaseHandler(str(tmp_path / "r.db"))
+    kw = dict(target_domain="x.com", finding_type="ffuf", source_module="core.active", key="ffuf::u")
+    first = db.save_finding(summary="/ftp reachable", details={"url": "u", "length": 1},
+                            risk_level="low", risk_score=25, **kw)
+    second = db.save_finding(summary="/ftp reachable (sensitive path)", details={"url": "u", "length": 2},
+                             risk_level="high", risk_score=75, **kw)
+    rows = db.get_findings(target_domain="x.com")
+    assert first == second and len(rows) == 1
+    assert rows[0]["risk_score"] == 75 and rows[0]["risk_level"] == "high"
+    assert "sensitive" in rows[0]["summary"]

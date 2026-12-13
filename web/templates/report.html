@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Report: {{ domain }}{% endblock %}
+{% block body %}
+<p><a href="/d/{{ domain }}">← {{ domain }}</a></p>
+<div class="card"><h2>Markdown report</h2><pre class="log" style="max-height:none">{{ text }}</pre></div>
+{% endblock %}

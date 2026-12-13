@@ -33,7 +33,7 @@ NUCLEI_SCORE = {"info": 10, "low": 30, "medium": 55, "high": 75, "critical": 90}
 SENSITIVE_PATH = re.compile(
     r"(^|/)(\.git|\.env|\.svn|\.hg|\.DS_Store|\.htpasswd|wp-config|config\.(php|json|ya?ml)|"
     r"backups?|[^/]*\.(bak|sql|old|zip|tar|gz)$|phpinfo|server-status|actuator|swagger|"
-    r"api-docs|graphql|admin|debug|console)", re.I)
+    r"api-docs|graphql|admin|debug|console|ftp)", re.I)
 
 
 class ActiveError(RuntimeError):
@@ -104,7 +104,9 @@ def run_httpx(hosts: List[str], cfg: Dict[str, Any], screenshots: bool = False) 
            "-title", "-tech-detect", "-status-code", "-ip", "-server",
            "-rl", str(cfg.get("rate_limit", 10)), *_headers(cfg)]
     if screenshots:  # headless Chrome; PNGs land in <screenshot_dir>/screenshot/<host>/
-        cmd += ["-screenshot", "-srd", os.path.abspath(cfg.get("screenshot_dir", "screenshots"))]
+        # httpx's 10s default writes 0-byte PNGs for slow SPAs (seen on Juice Shop on a Pi)
+        cmd += ["-screenshot", "-srd", os.path.abspath(cfg.get("screenshot_dir", "screenshots")),
+                "-st", str(cfg.get("screenshot_timeout", 30)), "-sid", str(cfg.get("screenshot_idle", 3))]
         if cfg.get("system_chrome", True):
             cmd.append("-system-chrome")
     log.info("httpx: probing %d hosts", len(hosts))
@@ -120,8 +122,17 @@ def parse_httpx(r: Dict[str, Any]) -> Dict[str, Any]:
         "tech": ",".join(r.get("tech", []) or []),
         "webserver": r.get("webserver", ""),
         "ips": ",".join(r.get("a", []) or []),
-        "screenshot": r.get("screenshot_path") or "",
+        "screenshot": _real_file(r.get("screenshot_path") or ""),
     }
+
+
+def _real_file(path: str) -> str:
+    """httpx reports a path even when Chrome timed out and left an empty file."""
+    if path and os.path.isfile(path) and os.path.getsize(path) > 0:
+        return path
+    if path:
+        log.warning("screenshot failed (empty or missing): %s", path)
+    return ""
 
 
 def run_nuclei(urls: List[str], cfg: Dict[str, Any]) -> List[Dict[str, Any]]:

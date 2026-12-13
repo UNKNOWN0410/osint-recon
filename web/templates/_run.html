@@ -1,0 +1,34 @@
+{# Scan launcher. `domain` prefilled on a domain page, free text on the overview. #}
+<form method="post" action="/run" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3>Passive (never touches the target)</h3>
+  <div class="row">
+    {% if domain %}<input type="hidden" name="domain" value="{{ domain }}"><span class="mono">{{ domain }}</span>
+    {% else %}<input type="text" name="domain" placeholder="example.com" aria-label="Domain" required pattern="[A-Za-z0-9.\-]+">{% endif %}
+    <select name="type" aria-label="Scan type">{% for t in SCAN_TYPES %}<option value="{{ t }}">{{ t }}</option>{% endfor %}</select>
+    <button class="primary" name="tool" value="scan">Start scan</button>
+    {% if domain %}<button name="tool" value="report">Build report</button>{% endif %}
+  </div>
+  {% if domain %}
+  <div class="active-box">
+    <h3 style="margin:0">Active tools (send traffic to the target)</h3>
+    <label class="check"><input type="checkbox" name="authorized"> I own this target or it is in scope of a program I am on. Without this box the active tools refuse to run.</label>
+    <div class="row">
+      <button name="tool" value="probe">Probe live hosts (httpx)</button>
+      <label class="check"><input type="checkbox" name="screenshots" checked> screenshots</label>
+    </div>
+    <details><summary>Probe options (lab targets)</summary>
+      <div class="form" style="margin-top:8px">
+        <input type="text" name="hosts" placeholder="hosts instead of stored subdomains, e.g. 127.0.0.1:3000" aria-label="Hosts">
+        <label class="check"><input type="checkbox" name="allow_private"> Allow private / loopback addresses (my own lab only, e.g. Juice Shop on this Pi)</label>
+      </div>
+    </details>
+    <div class="row">
+      <button name="tool" value="fuzz">Find hidden paths (ffuf)</button>
+      <button name="tool" value="js">Mine JavaScript (endpoints, secrets)</button>
+      <button name="tool" value="nuclei">Vulnerability templates (nuclei)</button>
+    </div>
+    <p class="muted" style="margin:0;font-size:13px">fuzz, JS and nuclei run on the live hosts that probe stored. Rate limits come from config.yaml.</p>
+  </div>
+  {% endif %}
+</form>

@@ -1,0 +1,11 @@
+{% if findings %}
+<table>
+  <thead><tr><th>Risk</th><th>Score</th><th>Finding</th>{% if show_domain %}<th>Domain</th>{% endif %}<th>Type</th><th>Seen (UTC)</th></tr></thead>
+  <tbody>{% for f in findings %}
+    <tr><td><span class="pill {{ f.risk_level }}">{{ f.risk_level }}</span></td><td>{{ f.risk_score }}</td>
+        <td><a href="/finding/{{ f.id }}">{{ f.summary }}</a></td>
+        {% if show_domain %}<td class="mono"><a href="/d/{{ f.target_domain }}">{{ f.target_domain }}</a></td>{% endif %}
+        <td class="muted">{{ f.finding_type }}</td><td class="muted">{{ f.timestamp or '' }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No findings.</p>{% endif %}

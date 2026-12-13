@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "osint-recon"
-version = "2.2.0"
+version = "2.3.0"
 description = "Modular OSINT reconnaissance framework — passive intelligence gathering"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,17 +24,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "flask>=3.0", "waitress>=3.0"]
+web = ["flask>=3.0", "waitress>=3.0"]
 
 [project.scripts]
 osint-recon = "cli:main"
 
 [tool.setuptools]
-packages = ["core", "database", "intelligence", "utils"]
+packages = ["core", "database", "intelligence", "utils", "web"]
 py-modules = ["cli"]
 
 [tool.setuptools.package-data]
 database = ["schema.sql"]
+web = ["templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

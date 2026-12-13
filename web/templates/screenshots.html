@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Screenshots{% endblock %}
+{% block body %}
+<h1>Screenshots</h1>
+{% if hosts %}
+<div class="shots">{% for h in hosts %}
+  <figure><a href="/shot/{{ h.id }}" target="_blank"><img src="/shot/{{ h.id }}" alt="Screenshot of {{ h.url }}" loading="lazy"></a>
+    <figcaption><span class="mono">{{ h.url }}</span><br><span class="muted">{{ h.title or '' }} · <a href="/d/{{ h.target_domain }}">{{ h.target_domain }}</a></span></figcaption></figure>
+{% endfor %}</div>
+{% else %}<div class="card muted">No screenshots yet. Open a domain and run "Probe live hosts" with screenshots ticked.</div>{% endif %}
+{% endblock %}

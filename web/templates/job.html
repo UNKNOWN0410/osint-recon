@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block head %}{% if j.status == 'running' %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block title %}Scan #{{ j.id }}{% endblock %}
+{% block body %}
+{% if j.domain != "-" %}<p><a href="/d/{{ j.domain }}">← {{ j.domain }}</a></p>{% endif %}
+<div class="card" style="display:grid;gap:10px">
+  <div class="row"><h1 style="font-size:20px">Scan #{{ j.id }}</h1><span class="pill {{ j.status }}">{{ j.status }}{% if j.exit_code not in (None, 0) %} (exit {{ j.exit_code }}){% endif %}</span></div>
+  <div class="mono">osint-recon {{ j.argv }}</div>
+  <div class="muted">started {{ j.started_at }} UTC{% if j.finished_at %} · finished {{ j.finished_at }}{% endif %}{% if j.status == 'running' %} · this page refreshes every 4 s{% endif %}</div>
+  <pre class="log">{{ log or 'waiting for output…' }}</pre>
+</div>
+{% endblock %}

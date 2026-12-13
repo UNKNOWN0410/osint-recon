@@ -142,14 +142,16 @@ def test_real_projectdiscovery_version_strings_accepted():
 
 
 # ---- ffuf + screenshots ----------------------------------------------------- #
-# shortcut: ffuf.jsonl is hand-written in ffuf 2.x's -json format (Pi was offline); replace with a real Juice Shop run
+# ffuf.jsonl: real ffuf 2.3.0 output from the Pi's Juice Shop lab (2026-12-12)
 
 def test_parse_ffuf_scores_sensitive_paths_higher():
     rows = [active.parse_ffuf(json.loads(l)) for l in (FIX / "ffuf.jsonl").read_text().splitlines()]
-    ftp, backup, assets = rows
-    assert ftp["score"] == 25 and ftp["details"]["url"] == "http://127.0.0.1:3000/ftp"
-    assert backup["score"] == 40 and "sensitive" in backup["summary"]  # 403: exists but blocked
+    sec, assets, ftp, robots = rows
+    assert ftp["score"] == 75 and ftp["details"]["url"] == "http://127.0.0.1:3000/ftp"  # Juice Shop's open file listing
     assert assets["score"] == 15 and "-> /assets/" in assets["details"]["evidence"]
+    assert sec["score"] == robots["score"] == 25
+    backup = active.parse_ffuf({"url": "http://x.com/backup", "status": 403})
+    assert backup["score"] == 40 and "sensitive" in backup["summary"]  # 403: exists but blocked
     env = active.parse_ffuf({"url": "http://x.com/.env", "status": 200, "length": 90})
     assert env["score"] == 75 and env["risk_level"] in ("high", "critical")
     assert active.parse_ffuf({"url": "http://x.com/administrator-guide", "status": 200})["score"] == 75
@@ -164,7 +166,7 @@ def test_run_ffuf_one_run_per_url_rate_limited(tmp_path):
             patch("core.active.subprocess.run", return_value=MagicMock(stdout=lines)) as run:
         rows = active.run_ffuf(["http://a.x.com/", "http://b.x.com"], {"ffuf_wordlist": str(wl), "rate_limit": 7})
     assert ft.call_args[1]["version_flag"] == "-V"
-    assert run.call_count == 2 and len(rows) == 6
+    assert run.call_count == 2 and len(rows) == 8
     cmd = run.call_args_list[0][0][0]
     assert cmd[cmd.index("-u") + 1] == "http://a.x.com/FUZZ"
     assert cmd[cmd.index("-rate") + 1] == "7" and "-ac" in cmd and "-maxtime" in cmd
@@ -182,15 +184,20 @@ def test_ffuf_version_string_accepted():
         assert active.find_tool("ffuf", version_flag="-V") == "/usr/bin/ffuf"
 
 
-def test_httpx_screenshot_flags_and_path():
+def test_httpx_screenshot_flags_and_path(tmp_path):
     line = json.loads((FIX / "httpx.jsonl").read_text().splitlines()[0])
-    line["screenshot_path"] = "/tmp/shots/screenshot/127.0.0.1_3000/x.png"
+    png = tmp_path / "x.png"
+    png.write_bytes(b"\x89PNG")
+    line["screenshot_path"] = str(png)
     with patch("core.active.find_tool", return_value="httpx-toolkit"), \
             patch("core.active.subprocess.run", return_value=MagicMock(stdout=json.dumps(line))) as run:
         rows = active.run_httpx(["127.0.0.1:3000"], {"screenshot_dir": "shots"}, screenshots=True)
     cmd = run.call_args[0][0]
     assert "-screenshot" in cmd and "-system-chrome" in cmd and cmd[cmd.index("-srd") + 1].endswith("shots")
+    assert cmd[cmd.index("-st") + 1] == "30"
     assert rows[0]["screenshot"].endswith("x.png")
+    png.write_bytes(b"")  # Chrome timed out: httpx still reports the path
+    assert active.parse_httpx(line)["screenshot"] == ""
     with patch("core.active.find_tool", return_value="httpx-toolkit"), \
             patch("core.active.subprocess.run", return_value=MagicMock(stdout="")) as run:
         active.run_httpx(["a"], {})
@@ -219,4 +226,4 @@ def test_ffuf_findings_saved_and_deduped(tmp_path):
     active.save_findings(db, "x.com", rows)
     active.save_findings(db, "x.com", rows)
     found = db.get_findings(target_domain="x.com", limit=50)
-    assert len(found) == 3 and {f["finding_type"] for f in found} == {"ffuf"}
+    assert len(found) == 4 and {f["finding_type"] for f in found} == {"ffuf"}

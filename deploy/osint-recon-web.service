@@ -1,0 +1,27 @@
+# User service for the dashboard on the Pi (no root needed; needs `loginctl enable-linger kali`).
+# Install: cp deploy/osint-recon-web.service ~/.config/systemd/user/ && systemctl --user enable --now osint-recon-web
+# Secrets live in ~/.config/osint-recon/web.env (chmod 600):
+#   OSINT_WEB_PASSWORD_HASH=...   (osint-recon web --hash-password)
+#   OSINT_WEB_SECRET=...          (python3 -c "import secrets; print(secrets.token_hex(32))")
+#   OSINT_WEB_LISTEN=127.0.0.1:8088 100.x.y.z:8088   (localhost + this Pi's Tailscale IP only)
+#   OSINT_WEB_URL=http://100.x.y.z:8088               (optional: link in Telegram messages)
+# Telegram / API keys go in ~/recon/.env: TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, VT_API_KEY, OTX_API_KEY
+[Unit]
+Description=osint-recon dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/osint-recon
+EnvironmentFile=%h/.config/osint-recon/web.env
+# API keys + Telegram (same file the daily monitor cron job reads); "-" = optional
+EnvironmentFile=-%h/recon/.env
+ExecStart=%h/osint-recon/.venv/bin/osint-recon web --listen ${OSINT_WEB_LISTEN}
+# tailscale0 can come up after us at boot: keep retrying the bind
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+{% block head %}{% endblock %}
+<title>{% block title %}osint-recon{% endblock %} · osint-recon</title>
+<style>
+  :root { --bg:#0d1117; --panel:#151b23; --panel2:#1b2330; --line:#2a3441; --ink:#e6edf3; --muted:#8b98a7;
+          --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --crit:#ff5fa2; --r:10px;
+          --mono: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
+  a { color:var(--accent); text-decoration:none } a:hover { text-decoration:underline }
+  header { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel) }
+  header .brand { font-family:var(--mono); font-weight:700; color:var(--ink); margin-right:8px }
+  header nav { display:flex; flex-wrap:wrap; gap:4px }
+  header nav a { color:var(--muted); padding:4px 10px; border-radius:6px }
+  header nav a.on, header nav a:hover { color:var(--ink); background:var(--panel2); text-decoration:none }
+  header form { margin-left:auto }
+  main { max-width:1180px; margin:0 auto; padding:22px 20px 60px; display:grid; gap:18px }
+  h1 { font-size:24px; margin:0 } h2 { font-size:17px; margin:0 0 10px } h3 { font-size:15px; margin:0 0 6px }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:16px; min-width:0 }
+  .grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)) }
+  .grid2 { display:grid; gap:18px; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)) }
+  .stat b { display:block; font-size:28px; font-variant-numeric:tabular-nums } .stat span { color:var(--muted); font-size:13px }
+  .muted { color:var(--muted) } .mono { font-family:var(--mono); font-size:13px; word-break:break-all }
+  table { width:100%; border-collapse:collapse; font-size:14px }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:500; font-size:13px }
+  .scroll { overflow-x:auto }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:600; border:1px solid currentColor; white-space:nowrap }
+  .critical { color:var(--crit) } .high { color:var(--bad) } .medium { color:var(--warn) } .low { color:var(--muted) }
+  .running { color:var(--accent) } .done { color:var(--ok) } .failed, .interrupted { color:var(--bad) }
+  form.inline { display:inline }
+  .form { display:grid; gap:10px }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+  input[type=text], input[type=password], select { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:8px 10px; font:inherit; min-width:0 }
+  input[type=text] { flex:1 1 220px }
+  label.check { display:flex; gap:8px; align-items:flex-start; color:var(--muted); font-size:14px }
+  button { background:var(--panel2); color:var(--ink); border:1px solid var(--line); border-radius:7px; padding:8px 14px; font:inherit; cursor:pointer }
+  button:hover { border-color:var(--accent) }
+  button.primary { background:var(--accent); color:#04101f; border-color:var(--accent); font-weight:600 }
+  button.danger { border-color:var(--bad); color:var(--bad) }
+  button.link { background:none; border:none; color:var(--muted); padding:4px 8px }
+  .active-box { border:1px dashed var(--warn); border-radius:var(--r); padding:12px; display:grid; gap:10px }
+  .flash { padding:10px 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel2) }
+  .flash.error { border-color:var(--bad); color:#ffb4ae }
+  pre.log { background:#010409; border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; max-height:70vh; font:12.5px/1.45 var(--mono); white-space:pre-wrap; word-break:break-word; margin:0 }
+  .shots { display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)) }
+  .shots figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:var(--r); overflow:hidden }
+  .shots img { width:100%; display:block; aspect-ratio:16/10; object-fit:cover; object-position:top; background:#000 }
+  .shots figcaption { padding:8px 10px; font-size:13px }
+  .chips { display:flex; flex-wrap:wrap; gap:6px }
+  .chips a { padding:3px 10px; border:1px solid var(--line); border-radius:99px; color:var(--muted); font-size:13px }
+  .chips a.on { color:var(--ink); border-color:var(--accent) }
+  details summary { cursor:pointer; color:var(--muted) }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+</style>
+</head>
+<body>
+{% if session.get('auth') %}
+<header>
+  <a class="brand" href="/">osint-recon</a>
+  <nav>
+    {% set ep = request.endpoint %}
+    <a href="/" class="{{ 'on' if ep in ('overview','domain_page','report') }}">Domains</a>
+    <a href="/findings" class="{{ 'on' if ep in ('findings_page','finding') }}">Findings</a>
+    <a href="/jobs" class="{{ 'on' if ep in ('jobs_page','job') }}">Scans</a>
+    <a href="/screenshots" class="{{ 'on' if ep == 'screenshots' }}">Screenshots</a>
+  </nav>
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Log out</button></form>
+</header>
+{% endif %}
+<main>
+  {% for cat, msg in get_flashed_messages(with_categories=true) %}<div class="flash {{ cat }}" role="alert">{{ msg }}</div>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

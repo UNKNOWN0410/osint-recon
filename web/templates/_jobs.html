@@ -1,0 +1,9 @@
+{% if jobs %}
+<table>
+  <thead><tr><th>#</th><th>Command</th><th>Status</th><th>Started (UTC)</th><th>Finished</th></tr></thead>
+  <tbody>{% for j in jobs %}
+    <tr><td><a href="/jobs/{{ j.id }}">{{ j.id }}</a></td><td class="mono"><a href="/jobs/{{ j.id }}">{{ j.argv }}</a></td>
+        <td><span class="pill {{ j.status }}">{{ j.status }}</span></td><td class="muted">{{ j.started_at }}</td><td class="muted">{{ j.finished_at or '' }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No scans started from the dashboard yet.</p>{% endif %}

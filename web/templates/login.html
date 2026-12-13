@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block body %}
+<div class="card" style="max-width:380px;margin:12vh auto 0;width:100%">
+  <h1 style="font-family:var(--mono);margin-bottom:4px">osint-recon</h1>
+  <p class="muted" style="margin-top:0">Dashboard. Private: reach it over Tailscale only.</p>
+  <form method="post" class="form">
+    <label for="pw" class="muted">Password</label>
+    <input type="password" id="pw" name="password" autocomplete="current-password" required autofocus>
+    <button class="primary">Log in</button>
+  </form>
+</div>
+{% endblock %}

@@ -18,6 +18,9 @@ DEFAULTS: Dict[str, Any] = {
         "subdomain_enum": {"enabled": True, "crt_sh_timeout": 40, "resolve_dns": True, "wordlist": "",
                            "takeover_check": True},
         "wayback": {"enabled": True, "max_urls": 5000, "collapse": True},
+        "dnsintel": {"enabled": True},
+        "lookalike": {"max_candidates": 400, "workers": 16, "rdap_lookups": 15},
+        "ports": {"enabled": True, "max_ips": 256, "max_cves": 15, "workers": 8, "kev_cache": "~/.cache/osint-recon/kev.json"},
     },
     "api_keys": {"virustotal": "", "otx": ""},
     # active stage (httpx / nuclei): only ever run against targets you are authorized to test

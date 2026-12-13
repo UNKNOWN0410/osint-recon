@@ -62,28 +62,30 @@ class DatabaseHandler:
         risk_score: int = 40,
         key: Optional[str] = None,
     ) -> Optional[int]:
-        """Save a finding atomically. If `key` is given, duplicate
-        (target_domain, key) pairs are ignored and the existing ID returned."""
+        """Save a finding atomically. If `key` is given and (target_domain, key) exists,
+        that row keeps its ID (so it is not "new") but gets the fresh score, summary
+        and details: a re-run after a scoring change must not leave stale risk."""
         conn = self._get_connection()
         try:
             with conn:
-                if key:
-                    row = conn.execute(
-                        "SELECT id FROM findings WHERE target_domain = ? AND key = ?",
-                        (target_domain, key),
-                    ).fetchone()
-                    if row:
-                        return row["id"]
-
-                cursor = conn.execute(
-                    """INSERT INTO findings
-                       (target_domain, finding_type, source_module, summary,
-                        risk_level, risk_score, key)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (target_domain, finding_type, source_module, summary,
-                     risk_level, risk_score, key),
-                )
-                finding_id = cursor.lastrowid
+                row = key and conn.execute(
+                    "SELECT id FROM findings WHERE target_domain = ? AND key = ?",
+                    (target_domain, key),
+                ).fetchone()
+                if row:
+                    finding_id = row["id"]
+                    conn.execute("UPDATE findings SET summary = ?, risk_level = ?, risk_score = ? WHERE id = ?",
+                                 (summary, risk_level, risk_score, finding_id))
+                    conn.execute("DELETE FROM finding_details WHERE finding_id = ?", (finding_id,))
+                else:
+                    finding_id = conn.execute(
+                        """INSERT INTO findings
+                           (target_domain, finding_type, source_module, summary,
+                            risk_level, risk_score, key)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (target_domain, finding_type, source_module, summary,
+                         risk_level, risk_score, key),
+                    ).lastrowid
                 for k, v in details.items():
                     conn.execute(
                         "INSERT INTO finding_details (finding_id, key, value) VALUES (?, ?, ?)",
@@ -255,11 +257,32 @@ class DatabaseHandler:
         finally:
             conn.close()
 
-    def get_live_hosts(self, target_domain: str) -> List[Dict[str, Any]]:
+    def get_live_hosts(self, target_domain: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Live hosts for one domain, or for every domain when none is given."""
         conn = self._get_connection()
         try:
+            if target_domain is None:
+                return [dict(r) for r in conn.execute("SELECT * FROM live_hosts ORDER BY target_domain, url")]
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM live_hosts WHERE target_domain = ? ORDER BY url", (target_domain,))]
+        finally:
+            conn.close()
+
+    def get_domains(self) -> List[Dict[str, Any]]:
+        """One row per known domain with counts, newest activity first (dashboard overview)."""
+        conn = self._get_connection()
+        try:
+            return [dict(r) for r in conn.execute("""
+                WITH d AS (SELECT target_domain FROM scans UNION SELECT target_domain FROM findings
+                           UNION SELECT target_domain FROM live_hosts UNION SELECT target_domain FROM subdomains)
+                SELECT d.target_domain AS domain,
+                  (SELECT COUNT(*) FROM subdomains s WHERE s.target_domain = d.target_domain) AS subdomains,
+                  (SELECT COUNT(*) FROM live_hosts l WHERE l.target_domain = d.target_domain) AS live,
+                  (SELECT COUNT(*) FROM findings f WHERE f.target_domain = d.target_domain) AS findings,
+                  (SELECT COUNT(*) FROM findings f WHERE f.target_domain = d.target_domain
+                     AND f.risk_level IN ('high', 'critical')) AS high,
+                  (SELECT MAX(started_at) FROM scans c WHERE c.target_domain = d.target_domain) AS last_scan
+                FROM d ORDER BY last_scan IS NULL, last_scan DESC, domain""")]
         finally:
             conn.close()
 

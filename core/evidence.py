@@ -121,14 +121,17 @@ def finding_key(f: Dict[str, Any]) -> str:
 
 
 def save_all(db, domain: str, findings: Iterable[Dict[str, Any]]) -> int:
-    # strongest evidence first, so the kept row per endpoint is the best one
-    keys = set()
-    for f in sorted(findings, key=lambda f: -f["score"]):
+    # one row per endpoint: keep the strongest evidence (save_finding overwrites on re-save)
+    best: Dict[str, Dict[str, Any]] = {}
+    for f in findings:
+        k = finding_key(f)
+        if k not in best or f["score"] > best[k]["score"]:
+            best[k] = f
+    for k, f in best.items():
         db.save_finding(target_domain=domain, finding_type=f["finding_type"],
                         source_module="core.evidence", summary=f["summary"], details=f["details"],
-                        risk_level=f["risk_level"], risk_score=f["score"], key=finding_key(f))
-        keys.add(finding_key(f))
-    return len(keys)
+                        risk_level=f["risk_level"], risk_score=f["score"], key=k)
+    return len(best)
 
 
 def analyze_hosts(db, domain: str, hosts: List[str], takeover_hosts: List[str],

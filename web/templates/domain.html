@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ domain }}{% endblock %}
+{% block body %}
+<div class="row" style="justify-content:space-between">
+  <h1 class="mono" style="font-size:22px">{{ domain }}</h1>
+  {% if has_report %}<a href="/d/{{ domain }}/report">Open report →</a>{% endif %}
+</div>
+<div class="grid">
+  <div class="card stat"><b>{{ stats.subdomains }}</b><span>subdomains</span></div>
+  <div class="card stat"><b>{{ live|length }}</b><span>live hosts</span></div>
+  <div class="card stat"><b>{{ stats.archived_urls }}</b><span>archived URLs</span></div>
+  {% for r in RISKS %}<div class="card stat"><b class="{{ r }}">{{ stats.by_risk.get(r, 0) }}</b><span>{{ r }}</span></div>{% endfor %}
+</div>
+<div class="card"><h2>Tools</h2>{% include "_run.html" %}</div>
+
+<div class="card scroll">
+  <h2>Findings ({{ findings|length }})</h2>
+  {% include "_findings.html" %}
+</div>
+
+<div class="card scroll">
+  <h2>Live web hosts ({{ live|length }})</h2>
+  {% if live %}
+  <table><thead><tr><th>URL</th><th>Status</th><th>Title</th><th>Tech / server</th><th>IPs</th></tr></thead>
+  <tbody>{% for h in live %}
+    <tr><td class="mono"><a href="{{ h.url }}" rel="noopener noreferrer" target="_blank">{{ h.url }}</a></td><td>{{ h.status_code }}</td>
+        <td>{{ h.title or '' }}</td><td class="muted">{{ [h.tech, h.webserver]|select|join(', ') }}</td><td class="mono muted">{{ h.ips or '' }}</td></tr>
+  {% endfor %}</tbody></table>
+  {% set shots = live|selectattr('screenshot')|list %}
+  {% if shots %}<h3 style="margin-top:14px">Screenshots</h3>
+  <div class="shots">{% for h in shots %}
+    <figure><a href="/shot/{{ h.id }}" target="_blank"><img src="/shot/{{ h.id }}" alt="Screenshot of {{ h.url }}" loading="lazy"></a><figcaption class="mono">{{ h.url }}</figcaption></figure>
+  {% endfor %}</div>{% endif %}
+  {% else %}<p class="muted">None yet. Run "Probe live hosts" above (needs the authorized box).</p>{% endif %}
+</div>
+
+<div class="grid2">
+  <div class="card scroll"><h2>Subdomains ({{ stats.subdomains }})</h2>
+    {% if subdomains %}<table><thead><tr><th>Subdomain</th><th>IPs</th><th>Sources</th></tr></thead><tbody>
+    {% for s in subdomains %}<tr><td class="mono">{{ s.subdomain }}</td><td class="mono muted">{{ s.resolved_ips or '' }}</td><td class="muted">{{ s.sources or '' }}</td></tr>{% endfor %}
+    </tbody></table>{% if stats.subdomains > subdomains|length %}<p class="muted">Showing {{ subdomains|length }}; the CLI lists all: <span class="mono">osint-recon subdomains {{ domain }}</span></p>{% endif %}
+    {% else %}<p class="muted">None stored.</p>{% endif %}</div>
+  <div class="card scroll"><h2>Interesting archived URLs</h2>
+    {% if urls %}<table><tbody>{% for u in urls %}<tr><td class="mono">{{ u.url }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p class="muted">None flagged.</p>{% endif %}</div>
+</div>
+
+<div class="card scroll"><h2>Scans for this domain</h2>{% include "_jobs.html" %}</div>
+{% endblock %}

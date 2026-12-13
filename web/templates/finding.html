@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Finding {{ f.id }}{% endblock %}
+{% block body %}
+<p><a href="/d/{{ f.target_domain }}">← {{ f.target_domain }}</a></p>
+<div class="card" style="display:grid;gap:10px">
+  <div class="row"><span class="pill {{ f.risk_level }}">{{ f.risk_level }} · {{ f.risk_score }}</span><span class="muted">{{ f.finding_type }} · {{ f.source_module }}</span></div>
+  <h1 style="font-size:20px">{{ f.summary }}</h1>
+  <table><tbody>{% for k, v in (f.details or {}).items() %}
+    <tr><th style="width:140px">{{ k }}</th><td class="mono">{% if v.startswith('http://') or v.startswith('https://') %}<a href="{{ v }}" rel="noopener noreferrer" target="_blank">{{ v }}</a>{% else %}{{ v }}{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+</div>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Findings{% endblock %}
+{% block body %}
+<h1>Findings</h1>
+<div class="card" style="display:grid;gap:10px">
+  <div class="chips" aria-label="Risk filter">
+    <a href="/findings{{ '?domain=' ~ domain if domain }}" class="{{ 'on' if not risk }}">all</a>
+    {% for r in RISKS %}<a href="/findings?risk={{ r }}{{ '&domain=' ~ domain if domain }}" class="{{ 'on' if risk == r }} {{ r }}">{{ r }}</a>{% endfor %}
+  </div>
+  {% if domains|length > 1 %}<div class="chips" aria-label="Domain filter">
+    <a href="/findings{{ '?risk=' ~ risk if risk }}" class="{{ 'on' if not domain }}">all domains</a>
+    {% for d in domains %}<a href="/findings?domain={{ d.domain }}{{ '&risk=' ~ risk if risk }}" class="{{ 'on' if domain == d.domain }}">{{ d.domain }}</a>{% endfor %}
+  </div>{% endif %}
+</div>
+<div class="card scroll">{% with show_domain=true %}{% include "_findings.html" %}{% endwith %}</div>
+{% endblock %}

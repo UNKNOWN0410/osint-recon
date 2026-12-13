@@ -17,7 +17,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
-from core import active, evidence, monitor
+from core import active, dnsintel, evidence, jsrecon, lookalike, monitor, ports
 from core.google_dorks import GoogleDorks
 from core.subdomain_enum import SubdomainEnumerator
 from core.wayback import WaybackHarvester
@@ -34,7 +34,7 @@ def display_banner() -> None:
     banner = """
     ╔═══════════════════════════════════════════════════════╗
     ║                                                       ║
-    ║         OSINT Reconnaissance Framework v2.2           ║
+    ║         OSINT Reconnaissance Framework v2.3           ║
     ║              Passive Intelligence Gathering           ║
     ║                                                       ║
     ╚═══════════════════════════════════════════════════════╝
@@ -56,6 +56,18 @@ def scan_domain(cfg, db, domain: str, scan_type: str = "full", diff: bool = Fals
         takeover = (res["unresolved"] if sub_cfg.get("resolve_dns", True) else res["subdomains"]) \
             if sub_cfg.get("takeover_check", True) else []
         evidence.analyze_hosts(db, domain, res["subdomains"], takeover, int(sub_cfg.get("dns_workers", 20)))
+
+    if scan_type in ("full", "dns") and modules.get("dnsintel", {}).get("enabled", True):
+        log.info("Phase: DNS / email security / RDAP (passive)")
+        dnsintel.analyze(db, domain, modules.get("dnsintel", {}))
+
+    if scan_type == "lookalike":  # ~1000 DNS queries, so only on request, not in "full"
+        log.info("Phase: lookalike / typosquat domains (passive DNS)")
+        lookalike.analyze(db, domain, modules.get("lookalike", {}))
+
+    if scan_type in ("full", "ports") and modules.get("ports", {}).get("enabled", True):
+        log.info("Phase: ports + CVEs (Shodan InternetDB, EPSS, CISA KEV; passive)")
+        ports.analyze(db, domain, modules.get("ports", {}))
 
     if scan_type in ("full", "wayback") and modules.get("wayback", {}).get("enabled", True):
         log.info("Phase: wayback harvesting")
@@ -131,6 +143,20 @@ def cmd_fuzz(cfg, db, domain, wordlist=None) -> None:
     console.print(f"[green]ffuf: {len(found)} path(s) on {len(urls)} URL(s)[/green]")
     for f in sorted(found, key=lambda f: -f["score"]):
         console.print(escape(f"  [{f['risk_level']}] {f['summary']}  {f['details']['url']}"))
+
+
+def cmd_js(cfg, db, domain) -> None:
+    if not db.get_live_hosts(domain):
+        console.print(f"[yellow]No live hosts stored for {domain}. Run: osint-recon probe {domain} --authorized[/yellow]")
+        return
+    found = jsrecon.run(db, domain, cfg.get("active", {}))
+    eps = sum(f["details"].get("endpoints", "").count("\n") + 1 for f in found if f["finding_type"] == "js_endpoints")
+    leaks = [f for f in found if f["finding_type"] == "js_secret"]
+    console.print(f"[green]js: {eps} endpoint(s), {len(leaks)} possible secret(s)[/green]")
+    for f in sorted(found, key=lambda f: -f["score"]):
+        console.print(escape(f"  [{f['risk_level']}] {f['summary']}"))
+        if f["details"].get("interesting"):
+            console.print(escape("      " + f["details"]["interesting"].replace("\n", "\n      ")))
 
 
 def cmd_nuclei(cfg, db, domain) -> None:
@@ -336,7 +362,7 @@ def main() -> None:
     scan = subparsers.add_parser("scan", help="Scan a domain")
     scan.add_argument("domain", help="Target domain (e.g., example.com)")
     scan.add_argument("--type", choices=["full", "files", "configs", "backups", "admin",
-                                         "subdomains", "wayback"], default="full",
+                                         "subdomains", "wayback", "ports", "dns", "lookalike"], default="full",
                       help="Type of scan to perform")
     scan.add_argument("--diff", action="store_true", help="Print subdomains/URLs new since the last scan")
     scan.add_argument("--json", action="store_true", help="With --diff: print the diff as JSON only")
@@ -382,6 +408,10 @@ def main() -> None:
     fz.add_argument("--authorized", action="store_true", help=AUTH_HELP)
     fz.add_argument("--wordlist", help="Wordlist path (default: seclists Web-Content/common.txt)")
 
+    jsp = subparsers.add_parser("js", help="ACTIVE: mine live hosts' JavaScript for endpoints and leaked secrets (needs --authorized)")
+    jsp.add_argument("domain")
+    jsp.add_argument("--authorized", action="store_true", help=AUTH_HELP)
+
     nuc = subparsers.add_parser("nuclei", help="ACTIVE: run nuclei on stored live hosts (needs --authorized)")
     nuc.add_argument("domain")
     nuc.add_argument("--authorized", action="store_true", help=AUTH_HELP)
@@ -390,11 +420,26 @@ def main() -> None:
     mon.add_argument("--watchlist", default="watchlist.txt", help="One domain per line; add 'active' to probe")
     mon.add_argument("--telegram-test", action="store_true", help="Send one test message and exit")
 
+    web = subparsers.add_parser("web", help="Run the dashboard (needs: pip install 'osint-recon[web]')")
+    web.add_argument("--listen", default="127.0.0.1:8088",
+                     help="Space-separated host:port list (default 127.0.0.1:8088; on the Pi add the Tailscale IP)")
+    web.add_argument("--hash-password", action="store_true",
+                     help="Prompt for a password and print the hash for OSINT_WEB_PASSWORD_HASH")
+
     args = parser.parse_args()
     machine = bool(getattr(args, "fmt", None) or getattr(args, "json", False))
     if args.command in ("subdomains", "urls") and args.limit is None:
         # SQLite: LIMIT -1 means no limit, so piped output is never silently truncated
         args.limit = -1 if args.fmt else (500 if args.command == "subdomains" else 200)
+
+    if args.command == "web" and args.hash_password:
+        from getpass import getpass
+        from werkzeug.security import generate_password_hash
+        pw = getpass("Dashboard password: ")
+        if len(pw) < 10 or pw != getpass("Again: "):
+            sys.exit("Passwords must match and be at least 10 characters.")
+        print(generate_password_hash(pw))
+        return
 
     cfg = load_config(args.config)
     setup_logging(cfg)
@@ -423,11 +468,17 @@ def main() -> None:
     elif args.command == "fuzz":
         require_authorized(args)
         cmd_fuzz(cfg, db, args.domain.lower(), args.wordlist)
+    elif args.command == "js":
+        require_authorized(args)
+        cmd_js(cfg, db, args.domain.lower())
     elif args.command == "nuclei":
         require_authorized(args)
         cmd_nuclei(cfg, db, args.domain.lower())
     elif args.command == "monitor":
         cmd_monitor(cfg, db, args.watchlist, args.telegram_test)
+    elif args.command == "web":
+        from web.app import serve
+        serve(cfg, args.listen)
     else:
         parser.print_help()
 
